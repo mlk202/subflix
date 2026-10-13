@@ -1,0 +1,23 @@
+[project]
+name = "subflix"
+version = "0.1.0"
+description = ""
+authors = [
+    {name = "Melike Çelen",email = "mlkcln34@gmail.com"}
+]
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "pandas (>=3.0.6,<4.0.0)",
+    "scikit-learn (>=1.9.1,<2.0.0)",
+    "xgboost (>=3.4.1,<4.0.0)",
+    "mlflow (>=3.17.1,<4.0.0)",
+    "fastapi (>=0.143.0,<0.144.0)",
+    "uvicorn (>=0.54.0,<0.55.0)",
+    "dvc (>=3.67.1,<4.0.0)"
+]
+
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
