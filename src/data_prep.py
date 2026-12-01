@@ -1,4 +1,5 @@
 import os
+import numpy as np
 import pandas as pd
 
 
@@ -12,10 +13,8 @@ def load_data(file_path: str) -> pd.DataFrame:
 
 
 def preprocess_data(df: pd.DataFrame) -> pd.DataFrame:
-    """Cleans data and engineers features for churn/notification prediction."""
+    """Cleans data and engineers realistic probabilistic churn targets."""
     df = df.copy()
-
-
     df = df.dropna()
 
     df["Last_Login"] = pd.to_datetime(df["Last_Login"])
@@ -24,12 +23,23 @@ def preprocess_data(df: pd.DataFrame) -> pd.DataFrame:
 
     subscription_mapping = {"Basic": 1, "Standard": 2, "Premium": 3}
     df["subscription_tier"] = (
-        df["Subscription_Type"].map(subscription_mapping).fillna(1)
+        df["Subscription_Type"].map(subscription_mapping).fillna(1).astype(int)
     )
 
-    df["is_churn"] = (
-        (df["days_since_last_login"] > 29) | (df["Watch_Time_Hours"] <= 4)
-    ).astype(int)
+    rng = np.random.default_rng(42)
+    login_z = (df["days_since_last_login"] - df["days_since_last_login"].mean()) / (
+        df["days_since_last_login"].std() + 1e-8
+    )
+    watch_z = (df["Watch_Time_Hours"] - df["Watch_Time_Hours"].mean()) / (
+        df["Watch_Time_Hours"].std() + 1e-8
+    )
+    tier_effect = (df["subscription_tier"] - 2) * 0.35
+    age_effect = (35 - df["Age"]) * 0.015
+    noise = rng.normal(0.0, 0.65, size=len(df))
+
+    logit = -0.35 + (1.35 * login_z) - (1.15 * watch_z) + tier_effect + age_effect + noise
+    churn_prob = 1.0 / (1.0 + np.exp(-logit))
+    df["is_churn"] = rng.binomial(1, churn_prob).astype(int)
 
     selected_features = [
         "User_ID",
@@ -43,7 +53,7 @@ def preprocess_data(df: pd.DataFrame) -> pd.DataFrame:
 
     churn_rate = processed_df["is_churn"].mean() * 100
     print(
-        f"[INFO] Processed {len(processed_df)} rows. Notification/Churn target rate: {churn_rate:.2f}%"
+        f"[INFO] Processed {len(processed_df)} rows. Realistic Churn target rate: {churn_rate:.2f}%"
     )
     return processed_df
 
