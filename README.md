@@ -1,4 +1,4 @@
-# subflix-Ahmet Alperen Doğan
+# subflix
 # SUBFLIX
 
 25.000 kullanıcı verisiyle eğitilmiş **XGBoost** modelini (%74.48 doğruluk) ve **10–20–30 günlük** kademeli bildirim kurallarını birleştiren müşteri kaybı (churn) tahmin servisi.
