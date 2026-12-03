@@ -5,24 +5,44 @@ from src.notify_rules import get_notification_action
 
 
 class TestNotifyRules(unittest.TestCase):
-    def test_cancel_or_pause_takes_priority_over_low_watch_time(self):
+    def test_high_risk_30_plus_days_cancel_or_pause(self):
         action, message = get_notification_action(
             days_since_last_login=30,
             monthly_watch_time_hours=1.5,
             subscription_tier=1,
         )
         self.assertEqual(action, "CANCEL_OR_PAUSE_REMINDER")
-        self.assertIn("29 days", message)
+        self.assertIn("30 or more days", message)
         self.assertIn("cancel or pause", message.lower())
 
-    def test_downgrade_plan_when_active_and_low_watch_time(self):
+    def test_medium_risk_20_to_29_days_downgrade(self):
         action, message = get_notification_action(
-            days_since_last_login=10,
+            days_since_last_login=25,
+            monthly_watch_time_hours=10.0,
+            subscription_tier=2,
+        )
+        self.assertEqual(action, "DOWNGRADE_PLAN_SUGGESTION")
+        self.assertIn("20 to 29 days", message)
+        self.assertIn("downgrade", message.lower())
+
+    def test_low_risk_10_to_19_days_content_recommendation(self):
+        action, message = get_notification_action(
+            days_since_last_login=15,
+            monthly_watch_time_hours=2.0,
+            subscription_tier=2,
+        )
+        self.assertEqual(action, "CONTENT_RECOMMENDATION")
+        self.assertIn("10 to 19 days", message)
+        self.assertIn("content recommendations", message.lower())
+
+    def test_active_user_low_watch_time_downgrade(self):
+        action, message = get_notification_action(
+            days_since_last_login=5,
             monthly_watch_time_hours=4.0,
             subscription_tier=2,
         )
         self.assertEqual(action, "DOWNGRADE_PLAN_SUGGESTION")
-        self.assertIn("4 hours", message)
+        self.assertIn("4 hours or less", message)
         self.assertIn("downgrade", message.lower())
 
     def test_upgrade_plan_when_high_watch_time_and_tier_below_3(self):
