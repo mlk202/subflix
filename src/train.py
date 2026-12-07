@@ -70,7 +70,7 @@ for name, model in models.items():
             best_model = model
             best_model_name = name
 
-model_path = "models/rf_model.joblib"
+model_path = "models/churn_model.joblib"
 joblib.dump(best_model, model_path)
 
 print(f"\n[INFO] Winning model ({best_model_name}) successfully saved to: {model_path}")

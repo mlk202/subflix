@@ -5,7 +5,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from src.notify_rules import get_notification_action
 
-MODEL_PATH = Path("models/rf_model.joblib")
+MODEL_PATH = Path("models/churn_model.joblib")
 _cached_model = None
 
 app = FastAPI(
