@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Bagimliliklari kur
+        run: pip install -r requirements-dev.txt
+
+      - name: Testleri calistir
+        run: python -m unittest discover tests -v
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Docker imajini olustur
+        run: docker build -t subflix-api .
+
+      - name: Konteyneri baslat ve /health kontrol et
+        run: |
+          docker run -d -p 8000:8000 --name subflix-container subflix-api
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/health; then exit 0; fi
+            sleep 2
+          done
+          docker logs subflix-container
+          exit 1
