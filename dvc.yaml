@@ -1,0 +1,20 @@
+stages:
+  prepare:
+    cmd: python src/data_prep.py
+    deps:
+      - data/raw/netflix_users.csv
+      - src/data_prep.py
+    outs:
+      - data/processed/clean_netflix_users.csv
+
+  train:
+    cmd: python src/train.py
+    deps:
+      - data/processed/clean_netflix_users.csv
+      - src/train.py
+    outs:
+      - models/churn_model.joblib:
+          cache: false
+    metrics:
+      - models/metrics.json:
+          cache: false
