@@ -1,0 +1,4 @@
+# Gelistirme, egitim ve test icin ek paketler
+-r requirements.txt
+mlflow==3.17.1
+httpx>=0.28,<1.0
