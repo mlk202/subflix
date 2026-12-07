@@ -54,8 +54,31 @@ jobs:
         run: |
           docker run -d -p 8000:8000 --name subflix-container subflix-api
           for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:8000/health; then exit 0; fi
+            if curl -sf http://127.0.0.1:8000/health; then echo; break; fi
+            if [ "$i" = 30 ]; then docker logs subflix-container; exit 1; fi
             sleep 2
           done
-          docker logs subflix-container
+
+      - name: /predict istegi gonder
+        run: |
+          curl -sf -X POST http://127.0.0.1:8000/predict \
+            -H "Content-Type: application/json" \
+            -d '{"user_id": 101, "age": 28, "subscription_tier": 2, "monthly_watch_time_hours": 2.0, "days_since_last_login": 32}' \
+            | tee response.json
+          echo
+          grep -q '"notification_action":"CANCEL_OR_PAUSE_REMINDER"' response.json
+          grep -q '"churn_probability"' response.json
+
+      - name: Docker HEALTHCHECK durumu
+        run: |
+          for i in $(seq 1 20); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' subflix-container)
+            echo "health: $status"
+            [ "$status" = "healthy" ] && exit 0
+            sleep 3
+          done
           exit 1
+
+      - name: Konteyneri kapat
+        if: always()
+        run: docker rm -f subflix-container || true
