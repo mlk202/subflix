@@ -1,11 +1,15 @@
-# Veri dosyalari Git'e girmesin
+# Keep data files out of Git
 data/raw/*.csv
 data/processed/*.csv
 
-# Gecici ortam dosyalari
+# Temporary environment files
 __pycache__/
 .venv/
 venv/
 *.log
 mlflow.db
 mlruns/
+
+# Candidate models created during training (the service only uses churn_model.joblib)
+models/randomforest_model.joblib
+models/xgboost_model.joblib
