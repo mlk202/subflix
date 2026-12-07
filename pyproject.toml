@@ -1,7 +1,7 @@
 [project]
 name = "subflix"
 version = "0.1.0"
-description = ""
+description = "Churn tahmini (XGBoost) ve 10-20-30 gün kademeli bildirim kurallarını birleştiren abonelik servisi"
 authors = [
     {name = "Melike Çelen",email = "mlkcln34@gmail.com"}
 ]
@@ -15,9 +15,20 @@ dependencies = [
     "fastapi (>=0.143.0,<0.144.0)",
     "uvicorn (>=0.54.0,<0.55.0)",
     "dvc (>=3.67.1,<4.0.0)",
-    "pre-commit (>=4.7.0,<5.0.0)"
+    "pre-commit (>=4.7.0,<5.0.0)",
+    "pydantic (>=2.14.1,<3.0.0)",
+    "joblib (>=1.6.0,<2.0.0)"
 ]
 
+[tool.poetry]
+package-mode = false
+
+[tool.ruff]
+line-length = 110
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B"]
 
 [build-system]
 requires = ["poetry-core>=2.0.0,<3.0.0"]
