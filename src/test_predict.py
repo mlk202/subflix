@@ -3,7 +3,7 @@ import pandas as pd
 
 from src.notify_rules import get_notification_action
 
-model = joblib.load("models/rf_model.joblib")
+model = joblib.load("models/churn_model.joblib")
 
 new_users = pd.DataFrame([
     {

@@ -9,3 +9,7 @@ venv/
 *.log
 mlflow.db
 mlruns/
+
+# Egitim sirasinda olusan aday modeller (servis yalnizca churn_model.joblib kullanir)
+models/randomforest_model.joblib
+models/xgboost_model.joblib
