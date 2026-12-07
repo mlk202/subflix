@@ -1,0 +1,16 @@
+# Docker imajina girmemesi gereken dosyalar
+.git
+.github
+.venv
+venv
+__pycache__
+*.pyc
+.dvc/cache
+.dvc/tmp
+mlruns
+mlflow.db
+data
+tests
+models/randomforest_model.joblib
+models/xgboost_model.joblib
+*.log
