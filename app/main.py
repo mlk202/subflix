@@ -1,8 +1,10 @@
 from pathlib import Path
+
 import joblib
 import pandas as pd
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
+
 from src.notify_rules import get_notification_action
 
 MODEL_PATH = Path("models/churn_model.joblib")
