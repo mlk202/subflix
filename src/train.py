@@ -17,7 +17,7 @@ from xgboost import XGBClassifier
 
 
 def compute_metrics(model, X, y) -> dict:
-    """Churn için doğruluk dışındaki temel metrikleri de hesaplar."""
+    """Computes the key churn metrics in addition to accuracy."""
     preds = model.predict(X)
     probs = model.predict_proba(X)[:, 1]
     return {

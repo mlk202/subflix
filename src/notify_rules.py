@@ -7,8 +7,8 @@ def get_notification_action(
     subscription_tier: int,
 ) -> tuple[str, str]:
     """
-    Son giriş tarihinden itibaren geçen gün sayısına (10-20-30 gün risk kademeleri)
-    ve aylık izleme süresine göre öncelik sırasıyla bildirim aksiyonu ile mesajını döndürür.
+    Returns the notification action and its message, in order of priority, based on
+    days since last login (10-20-30 day risk tiers) and monthly watch time.
     """
     if days_since_last_login >= 30:
         return (
@@ -100,7 +100,7 @@ if __name__ == "__main__":
             subscription_tier=int(user["subscription_tier"]),
         )
         print(
-            f"Kullanıcı {int(user['User_ID'])} | İzleme: {user['monthly_watch_time_hours']}s | "
-            f"Son Giriş: {int(user['days_since_last_login'])}g | Paket: {int(user['subscription_tier'])} "
+            f"User {int(user['User_ID'])} | Watch: {user['monthly_watch_time_hours']}h | "
+            f"Last login: {int(user['days_since_last_login'])}d | Tier: {int(user['subscription_tier'])} "
             f"-> [{action}] {message}"
         )

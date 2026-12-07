@@ -15,12 +15,12 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Ruff ile kod denetimi
+      - name: Lint with Ruff
         run: |
           pip install ruff==0.16.9
           ruff check .
 
-      - name: poetry.lock uyumu
+      - name: Check poetry.lock is in sync
         run: |
           pip install poetry
           poetry check --lock
@@ -35,10 +35,10 @@ jobs:
           python-version: "3.14"
           cache: pip
 
-      - name: Bagimliliklari kur
+      - name: Install dependencies
         run: pip install -r requirements-dev.txt
 
-      - name: Testleri calistir
+      - name: Run tests
         run: python -m unittest discover tests -v
 
   docker:
@@ -47,10 +47,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Docker imajini olustur
+      - name: Build Docker image
         run: docker build -t subflix-api .
 
-      - name: Konteyneri baslat ve /health kontrol et
+      - name: Start container and check /health
         run: |
           docker run -d -p 8000:8000 --name subflix-container subflix-api
           for i in $(seq 1 30); do
@@ -59,7 +59,7 @@ jobs:
             sleep 2
           done
 
-      - name: /predict istegi gonder
+      - name: Send a /predict request
         run: |
           curl -sf -X POST http://127.0.0.1:8000/predict \
             -H "Content-Type: application/json" \
@@ -69,7 +69,7 @@ jobs:
           grep -q '"notification_action":"CANCEL_OR_PAUSE_REMINDER"' response.json
           grep -q '"churn_probability"' response.json
 
-      - name: Docker HEALTHCHECK durumu
+      - name: Check Docker HEALTHCHECK status
         run: |
           for i in $(seq 1 20); do
             status=$(docker inspect --format '{{.State.Health.Status}}' subflix-container)
@@ -79,6 +79,6 @@ jobs:
           done
           exit 1
 
-      - name: Konteyneri kapat
+      - name: Stop container
         if: always()
         run: docker rm -f subflix-container || true

@@ -2,29 +2,29 @@
 
 [![CI](https://github.com/mlk202/subflix/actions/workflows/ci.yml/badge.svg)](https://github.com/mlk202/subflix/actions/workflows/ci.yml)
 
-25.000 kullanıcı verisiyle eğitilmiş **XGBoost** modelini (%74.48 doğruluk) ve **10–20–30 günlük** kademeli bildirim kurallarını birleştiren müşteri kaybı (churn) tahmin servisi.
+A customer churn prediction service that combines an **XGBoost** model trained on 25,000 user records (74.48% accuracy) with **10–20–30 day** tiered notification rules.
 
-> **Not:** Veri setinde gerçek bir churn etiketi bulunmadığından `is_churn` hedefi, `src/data_prep.py` içinde giriş süresi, izleme süresi, paket ve yaşa dayalı olasılıksal bir formülle üretilir.
+> **Note:** The dataset has no real churn label, so the `is_churn` target is generated in `src/data_prep.py` by a probabilistic formula based on days since last login, watch time, subscription tier and age.
 
-## Bildirim Kuralları
+## Notification Rules
 
-Sistem, kullanıcının son giriş süresine göre öncelik sırasıyla şu aksiyonları üretir:
+Based on the time since the user's last login, the system produces the following actions in order of priority:
 
-* **30+ gün giriş yok (Yüksek Risk):** Abonelik iptal veya dondurma hatırlatması (`CANCEL_OR_PAUSE_REMINDER`)
-* **20–29 gün giriş yok (Orta Risk):** Alt pakete geçiş önerisi (`DOWNGRADE_PLAN_SUGGESTION`)
-* **10–19 gün giriş yok (Düşük Risk):** Kişiselleştirilmiş içerik önerisi (`CONTENT_RECOMMENDATION`)
-* **0–9 gün (Aktif Kullanıcı):** Aylık izleme süresine göre:
-  * 4 saat veya altı → Alt pakete geçiş önerisi (`DOWNGRADE_PLAN_SUGGESTION`)
-  * 20 saat veya üstü ve Premium değil → Üst pakete geçiş önerisi (`UPGRADE_PLAN_SUGGESTION`)
-  * Diğer durumlar → Bildirim gönderilmez (`NO_NOTIFICATION`)
+* **No login for 30+ days (High Risk):** Subscription cancel or pause reminder (`CANCEL_OR_PAUSE_REMINDER`)
+* **No login for 20–29 days (Medium Risk):** Downgrade plan suggestion (`DOWNGRADE_PLAN_SUGGESTION`)
+* **No login for 10–19 days (Low Risk):** Personalized content recommendation (`CONTENT_RECOMMENDATION`)
+* **0–9 days (Active User):** Based on monthly watch time:
+  * 4 hours or less → Downgrade plan suggestion (`DOWNGRADE_PLAN_SUGGESTION`)
+  * 20 hours or more and not Premium → Upgrade plan suggestion (`UPGRADE_PLAN_SUGGESTION`)
+  * Otherwise → No notification is sent (`NO_NOTIFICATION`)
 
-## Nasıl Çalışır
+## How It Works
 
-1. `src/data_prep.py` ham veriyi temizler, son girişten bu yana geçen günü ve paket seviyesini hesaplar, churn hedefini üretir.
-2. `src/train.py` veriyi %60 eğitim / %30 doğrulama / %10 test olarak böler, RandomForest ve XGBoost'u karşılaştırır, sonuçları MLflow'a kaydeder ve kazananı `models/churn_model.joblib` olarak saklar.
-3. `app/main.py` modeli yükler; `/predict` isteğinde churn olasılığını hesaplar ve bildirim kurallarını uygular.
+1. `src/data_prep.py` cleans the raw data, computes days since last login and the subscription tier, and generates the churn target.
+2. `src/train.py` splits the data into 60% train / 30% validation / 10% test, compares RandomForest and XGBoost, logs the results to MLflow and saves the winner as `models/churn_model.joblib`.
+3. `app/main.py` loads the model; on a `/predict` request it computes the churn probability and applies the notification rules.
 
-## API Kullanımı
+## API Usage
 
 ```bash
 curl -X POST http://127.0.0.1:8000/predict \
@@ -32,7 +32,7 @@ curl -X POST http://127.0.0.1:8000/predict \
   -d '{"user_id": 101, "age": 28, "subscription_tier": 2, "monthly_watch_time_hours": 2.0, "days_since_last_login": 32}'
 ```
 
-Örnek yanıt:
+Example response:
 
 ```json
 {
@@ -47,52 +47,52 @@ curl -X POST http://127.0.0.1:8000/predict \
 }
 ```
 
-| Alan | Açıklama |
+| Field | Description |
 |---|---|
 | `age` | 13–120 |
 | `subscription_tier` | 1 = Basic, 2 = Standard, 3 = Premium |
-| `monthly_watch_time_hours` | Aylık izleme süresi (saat, ≥ 0) |
-| `days_since_last_login` | Son girişten bu yana geçen gün (≥ 0) |
+| `monthly_watch_time_hours` | Monthly watch time (hours, ≥ 0) |
+| `days_since_last_login` | Days since last login (≥ 0) |
 
-## Çalıştırma
+## Running
 
-### Docker ile
+### With Docker
 ```bash
 docker build -t subflix-api .
 docker run -d -p 8000:8000 --name subflix-container subflix-api
 ```
-Servis çalıştıktan sonra `http://127.0.0.1:8000/docs` adresinden test edilebilir. Kapatmak için:
+Once the service is running, it can be tested at `http://127.0.0.1:8000/docs`. To stop it:
 ```bash
 docker stop subflix-container && docker rm subflix-container
 ```
 
-### Yerel Ortamda
+### Locally
 ```bash
-poetry install                     # veya: pip install -r requirements-dev.txt
+poetry install                     # or: pip install -r requirements-dev.txt
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 python -m unittest discover tests
 uvicorn app.main:app --reload
 ```
-Commit öncesi otomatik denetim için bir kez `pre-commit install` çalıştırın.
+Run `pre-commit install` once to enable automatic checks before each commit.
 
-### Modeli Yeniden Eğitmek (DVC)
+### Retraining the Model (DVC)
 ```bash
 dvc repro            # data_prep.py -> train.py
 dvc metrics show     # models/metrics.json
 python -m src.predict_demo
 ```
-Ham veri (`data/raw/netflix_users.csv`) DVC ile izlenir ve Git'e eklenmez.
+The raw data (`data/raw/netflix_users.csv`) is tracked with DVC and is not committed to Git.
 
-## Dosya Yapısı
+## Project Structure
 
-* `app/main.py` — FastAPI servisi (`/health`, `/predict`)
-* `src/data_prep.py` — Veri temizleme ve churn hedefinin üretilmesi
-* `src/train.py` — RandomForest / XGBoost karşılaştırması, MLflow kaydı
-* `src/notify_rules.py` — 10–20–30 gün bildirim kuralları
-* `src/predict_demo.py` — Örnek kullanıcılarla tahmin denemesi
-* `models/churn_model.joblib` — Serviste kullanılan kazanan model
-* `tests/` — Bildirim kuralı ve API testleri
-* `dvc.yaml` — Veri hazırlama ve eğitim pipeline'ı
-* `requirements.txt` / `requirements-dev.txt` — Servis ve geliştirme bağımlılıkları
-* `Dockerfile`, `.dockerignore` — Konteyner yapılandırması
-* `.github/workflows/ci.yml` — Her push/PR'da lint, testler ve Docker kontrolü
+* `app/main.py` — FastAPI service (`/health`, `/predict`)
+* `src/data_prep.py` — Data cleaning and churn target generation
+* `src/train.py` — RandomForest / XGBoost comparison, MLflow logging
+* `src/notify_rules.py` — 10–20–30 day notification rules
+* `src/predict_demo.py` — Prediction demo with sample users
+* `models/churn_model.joblib` — The winning model used by the service
+* `tests/` — Notification rule and API tests
+* `dvc.yaml` — Data preparation and training pipeline
+* `requirements.txt` / `requirements-dev.txt` — Service and development dependencies
+* `Dockerfile`, `.dockerignore` — Container configuration
+* `.github/workflows/ci.yml` — Lint, tests and Docker checks on every push/PR
