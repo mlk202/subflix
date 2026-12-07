@@ -1,4 +1,4 @@
-# Docker imajina girmemesi gereken dosyalar
+# Files that must not be copied into the Docker image
 .git
 .github
 .venv

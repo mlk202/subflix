@@ -15,7 +15,7 @@ RUN pip install -r requirements.txt
 
 COPY . .
 
-# Servisi root yerine yetkisiz bir kullanici ile calistir
+# Run the service as an unprivileged user instead of root
 RUN useradd --create-home --uid 1000 subflix && chown -R subflix:subflix /app
 USER subflix
 

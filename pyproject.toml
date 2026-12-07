@@ -1,7 +1,7 @@
 [project]
 name = "subflix"
 version = "0.1.0"
-description = "Churn tahmini (XGBoost) ve 10-20-30 gün kademeli bildirim kurallarını birleştiren abonelik servisi"
+description = "Subscription service combining churn prediction (XGBoost) with 10-20-30 day tiered notification rules"
 authors = [
     {name = "Melike Çelen",email = "mlkcln34@gmail.com"}
 ]

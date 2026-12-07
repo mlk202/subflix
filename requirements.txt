@@ -1,5 +1,5 @@
-# API servisinin calismasi icin gereken paketler.
-# Surumler poetry.lock ile ayni tutulur; model bu surumlerle kaydedildi.
+# Packages required to run the API service.
+# Versions match poetry.lock; the model was saved with these versions.
 fastapi==0.143.0
 uvicorn[standard]==0.54.0
 pydantic==2.14.1
