@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Lint with Ruff
+        run: |
+          pip install ruff==0.16.9
+          ruff check .
+
+      - name: Check poetry.lock is in sync
+        run: |
+          pip install poetry
+          poetry check --lock
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Run tests
+        run: python -m unittest discover tests -v
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t subflix-api .
+
+      - name: Start container and check /health
+        run: |
+          docker run -d -p 8000:8000 --name subflix-container subflix-api
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/health; then echo; break; fi
+            if [ "$i" = 30 ]; then docker logs subflix-container; exit 1; fi
+            sleep 2
+          done
+
+      - name: Send a /predict request
+        run: |
+          curl -sf -X POST http://127.0.0.1:8000/predict \
+            -H "Content-Type: application/json" \
+            -d '{"user_id": 101, "age": 28, "subscription_tier": 2, "monthly_watch_time_hours": 2.0, "days_since_last_login": 32}' \
+            | tee response.json
+          echo
+          grep -q '"notification_action":"CANCEL_OR_PAUSE_REMINDER"' response.json
+          grep -q '"churn_probability"' response.json
+
+      - name: Check Docker HEALTHCHECK status
+        run: |
+          for i in $(seq 1 20); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' subflix-container)
+            echo "health: $status"
+            [ "$status" = "healthy" ] && exit 0
+            sleep 3
+          done
+          exit 1
+
+      - name: Stop container
+        if: always()
+        run: docker rm -f subflix-container || true

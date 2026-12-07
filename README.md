@@ -1,39 +1,98 @@
-# subflix
 # SUBFLIX
 
-25.000 kullanıcı verisiyle eğitilmiş **XGBoost** modelini (%74.48 doğruluk) ve **10–20–30 günlük** kademeli bildirim kurallarını birleştiren müşteri kaybı (churn) tahmin servisi.
+[![CI](https://github.com/mlk202/subflix/actions/workflows/ci.yml/badge.svg)](https://github.com/mlk202/subflix/actions/workflows/ci.yml)
 
-## Bildirim Kuralları
+A customer churn prediction service that combines an **XGBoost** model trained on 25,000 user records (74.48% accuracy) with **10–20–30 day** tiered notification rules.
 
-Sistem, kullanıcının son giriş süresine göre öncelik sırasıyla şu aksiyonları üretir:
+> **Note:** The dataset has no real churn label, so the `is_churn` target is generated in `src/data_prep.py` by a probabilistic formula based on days since last login, watch time, subscription tier and age.
 
-* **30+ gün giriş yok (Yüksek Risk):** Abonelik iptal veya dondurma hatırlatması (`CANCEL_OR_PAUSE_REMINDER`)
-* **20–29 gün giriş yok (Orta Risk):** Alt pakete geçiş önerisi (`DOWNGRADE_PLAN_SUGGESTION`)
-* **10–19 gün giriş yok (Düşük Risk):** Kişiselleştirilmiş içerik önerisi (`CONTENT_RECOMMENDATION`)
-* **0–9 gün (Aktif Kullanıcı):** Aylık izleme süresine göre paket önerisi veya bildirim gönderilmez (`NO_NOTIFICATION`)
+## Notification Rules
 
-## Çalıştırma
+Based on the time since the user's last login, the system produces the following actions in order of priority:
 
-### Docker ile
+* **No login for 30+ days (High Risk):** Subscription cancel or pause reminder (`CANCEL_OR_PAUSE_REMINDER`)
+* **No login for 20–29 days (Medium Risk):** Downgrade plan suggestion (`DOWNGRADE_PLAN_SUGGESTION`)
+* **No login for 10–19 days (Low Risk):** Personalized content recommendation (`CONTENT_RECOMMENDATION`)
+* **0–9 days (Active User):** Based on monthly watch time:
+  * 4 hours or less → Downgrade plan suggestion (`DOWNGRADE_PLAN_SUGGESTION`)
+  * 20 hours or more and not Premium → Upgrade plan suggestion (`UPGRADE_PLAN_SUGGESTION`)
+  * Otherwise → No notification is sent (`NO_NOTIFICATION`)
+
+## How It Works
+
+1. `src/data_prep.py` cleans the raw data, computes days since last login and the subscription tier, and generates the churn target.
+2. `src/train.py` splits the data into 60% train / 30% validation / 10% test, compares RandomForest and XGBoost, logs the results to MLflow and saves the winner as `models/churn_model.joblib`.
+3. `app/main.py` loads the model; on a `/predict` request it computes the churn probability and applies the notification rules.
+
+## API Usage
+
+```bash
+curl -X POST http://127.0.0.1:8000/predict \
+  -H "Content-Type: application/json" \
+  -d '{"user_id": 101, "age": 28, "subscription_tier": 2, "monthly_watch_time_hours": 2.0, "days_since_last_login": 32}'
+```
+
+Example response:
+
+```json
+{
+  "user_id": 101,
+  "subscription_tier": 2,
+  "monthly_watch_time_hours": 2.0,
+  "days_since_last_login": 32.0,
+  "notification_action": "CANCEL_OR_PAUSE_REMINDER",
+  "notification_message": "You have not logged in for 30 or more days (high churn risk); you can cancel or pause your subscription.",
+  "churn_prediction": 1,
+  "churn_probability": 0.6735
+}
+```
+
+| Field | Description |
+|---|---|
+| `age` | 13–120 |
+| `subscription_tier` | 1 = Basic, 2 = Standard, 3 = Premium |
+| `monthly_watch_time_hours` | Monthly watch time (hours, ≥ 0) |
+| `days_since_last_login` | Days since last login (≥ 0) |
+
+## Running
+
+### With Docker
 ```bash
 docker build -t subflix-api .
 docker run -d -p 8000:8000 --name subflix-container subflix-api
 ```
-Servis çalıştıktan sonra `http://127.0.0.1:8000/docs` adresinden test edilebilir. Kapatmak için:
+Once the service is running, it can be tested at `http://127.0.0.1:8000/docs`. To stop it:
 ```bash
 docker stop subflix-container && docker rm subflix-container
 ```
 
-### Yerel Ortamda
+### Locally
 ```bash
-source .venv/bin/activate
+poetry install                     # or: pip install -r requirements-dev.txt
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
 python -m unittest discover tests
 uvicorn app.main:app --reload
 ```
+Run `pre-commit install` once to enable automatic checks before each commit.
 
-## Dosya Yapısı
+### Retraining the Model (DVC)
+```bash
+dvc repro            # data_prep.py -> train.py
+dvc metrics show     # models/metrics.json
+python -m src.predict_demo
+```
+The raw data (`data/raw/netflix_users.csv`) is tracked with DVC and is not committed to Git.
 
-* `app/main.py` — FastAPI servisi (`/health`, `/predict`)
-* `src/notify_rules.py` — 10–20–30 gün bildirim kuralları
-* `tests/test_notify_rules.py` — Birim testleri
-* `Dockerfile` — Konteyner yapılandırması
+## Project Structure
+
+* `app/main.py` — FastAPI service (`/health`, `/predict`)
+* `src/data_prep.py` — Data cleaning and churn target generation
+* `src/train.py` — RandomForest / XGBoost comparison, MLflow logging
+* `src/notify_rules.py` — 10–20–30 day notification rules
+* `src/predict_demo.py` — Prediction demo with sample users
+* `models/churn_model.joblib` — The winning model used by the service
+* `tests/` — Notification rule and API tests
+* `dvc.yaml` — Data preparation and training pipeline
+* `requirements.txt` / `requirements-dev.txt` — Service and development dependencies
+* `Dockerfile`, `.dockerignore` — Container configuration
+* `.github/workflows/ci.yml` — Lint, tests and Docker checks on every push/PR
