@@ -6,6 +6,8 @@ A customer churn prediction service that combines an **XGBoost** model trained o
 
 > **Note:** The dataset has no real churn label, so the `is_churn` target is generated in `src/data_prep.py` by a probabilistic formula based on days since last login, watch time, subscription tier and age.
 
+> **Watch time:** `Watch_Time_Hours` in the dataset covers one year (values range from 0 to 1,000 hours and the last logins span exactly 2024-03-08 to 2025-03-08). The model is trained on this yearly value; the API, the console and the notification rules use monthly watch time (yearly ÷ 12). The conversion lives in `src/features.py`.
+
 ## Model Performance
 
 Both models are trained on the same split; the winner is chosen by validation accuracy. Results from `dvc repro` (`models/metrics.json`):
@@ -35,7 +37,9 @@ Based on the time since the user's last login, the system produces the following
 
 1. `src/data_prep.py` cleans the raw data, computes days since last login and the subscription tier, and generates the churn target.
 2. `src/train.py` splits the data into 60% train / 30% validation / 10% test, compares RandomForest and XGBoost, logs the results to MLflow and saves the winner as `models/churn_model.joblib`.
-3. `app/main.py` loads the model; on a `/predict` request it computes the churn probability and applies the notification rules.
+3. `app/main.py` loads the model; on a `/predict` request it computes the churn probability and applies the notification rules. It also serves the SUBFLIX console at `/app/`.
+
+The churn probability and the notification are two separate signals: the model estimates how likely a subscriber is to leave, while the notification is chosen by the activity rules above.
 
 ## API Usage
 
@@ -54,7 +58,7 @@ Example response:
   "monthly_watch_time_hours": 2.0,
   "days_since_last_login": 32.0,
   "notification_action": "CANCEL_OR_PAUSE_REMINDER",
-  "notification_message": "You have not logged in for 30 or more days (high churn risk); you can cancel or pause your subscription.",
+  "notification_message": "We miss you! You have not logged in for 30 or more days. If you are taking a break, you can cancel or pause your subscription anytime.",
   "churn_prediction": 1,
   "churn_probability": 0.6735
 }
@@ -64,61 +68,58 @@ Example response:
 |---|---|
 | `age` | 13–120 |
 | `subscription_tier` | 1 = Basic, 2 = Standard, 3 = Premium |
-| `monthly_watch_time_hours` | Monthly watch time (hours, ≥ 0) |
+| `monthly_watch_time_hours` | Watch time in the last month (hours, 0–744) |
 | `days_since_last_login` | Days since last login (≥ 0) |
 
-## Control Panel
+## SUBFLIX Console
 
-A Streamlit panel for the platform team (`panel/app.py`), running as a separate service that calls the API:
+A web console for the retention team, served by the API at **`http://localhost:8000/app/`** (plain HTML, CSS and JavaScript in `app/static/`, no build step):
 
-* **Find subscriber:** search the 2,500 held-out test users (never seen by the model during training) by name or ID.
-* **Add new user:** enter a user by hand; IDs continue the dataset numbering (25001, 25002, ...).
-* For each user: churn probability, risk level, the triggered notification rule and a lock-screen preview of the notification.
-* **Send to phone:** sends the notification as a real push notification through [ntfy](https://ntfy.sh).
-* **Sent notifications** history and a **Model** tab with the metrics and the rules.
+* **Overview:** key figures, churn probability distribution, planned notifications and the subscribers who need attention first.
+* **Subscribers:** search the 2,500 held-out test users (never seen by the model during training) and the users added in the console.
+* **Subscriber page:** churn probability, the factors behind it (XGBoost SHAP values), the planned notification with a lock-screen preview, **Send to phone**, and the notification history.
+* **Add user:** enter a subscriber by hand; IDs continue the dataset numbering (25001, 25002, ...).
+* **Notifications:** every notification sent from the console.
+* **Model:** validation and test metrics, test-set outcomes, feature importance and the notification rules.
+
+Users added by hand and the notification history are saved in `data/console/` (not committed).
 
 ### Phone notifications (ntfy)
 
 1. Install the **ntfy** app on your phone and subscribe to a hard-to-guess topic name.
-2. Copy `.env.example` to `.env` and set `NTFY_TOPIC` to that topic name (`.env` is not committed).
+2. Start the API with `NTFY_TOPIC` set to that topic name. With Docker, copy `.env.example` to `.env` and set it there (`.env` is not committed).
 
 Anyone who knows the topic name can read its messages, so only use demo data.
 
-### Running the panel
+### Console API
 
-With Docker (API + panel):
-```bash
-docker compose up --build
-```
-Then open `http://localhost:8501`. The panel reads the data from `data/` (run `dvc pull` and `dvc repro` first).
-
-Locally, in two terminals:
-```bash
-# Terminal 1 (PowerShell: $env:NTFY_TOPIC="your-topic")
-NTFY_TOPIC=your-topic uvicorn app.main:app
-# Terminal 2
-streamlit run panel/app.py
-```
+| Endpoint | Description |
+|---|---|
+| `GET /api/status` | Model, notification and data status |
+| `GET /api/overview` | Key figures and the subscribers who need attention |
+| `GET /api/subscribers?q=` | Search subscribers by name, ID or country |
+| `GET /api/subscribers/{id}` | Profile, prediction, explanation, planned notification and history |
+| `POST /api/subscribers` | Add a subscriber |
+| `POST /api/subscribers/{id}/notify` | Send the planned notification to the phone |
+| `GET /api/notifications` | Notification history |
+| `GET /api/model` | Metrics, feature importance and test-set confusion matrix |
 
 ## Running
 
 ### With Docker
 ```bash
-docker build -t subflix-api .
-docker run -d -p 8000:8000 --name subflix-container subflix-api
+docker compose up --build
 ```
-Once the service is running, it can be tested at `http://127.0.0.1:8000/docs`. To stop it:
-```bash
-docker stop subflix-container && docker rm subflix-container
-```
+Open the console at `http://localhost:8000/app/` and the API docs at `http://localhost:8000/docs`. The console reads subscriber data from `data/` (run `dvc pull` and `dvc repro` first). Stop it with `docker compose down`.
 
 ### Locally
 ```bash
 poetry install                     # or: pip install -r requirements-dev.txt
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 python -m unittest discover tests
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload     # console: http://localhost:8000/app/
 ```
+To enable phone notifications locally, set `NTFY_TOPIC` first (PowerShell: `$env:NTFY_TOPIC="your-topic"`).
 Run `pre-commit install` once to enable automatic checks before each commit.
 
 ### Retraining the Model (DVC)
@@ -151,15 +152,17 @@ One-time setup on each machine:
 
 ## Project Structure
 
-* `app/main.py` — FastAPI service (`/health`, `/predict`, `/notify`, `/model/info`)
-* `panel/` — Streamlit control panel for the platform team
+* `app/main.py` — FastAPI service: prediction API, console API and the console itself
+* `app/store.py`, `app/insights.py` — Subscriber data, scoring, explanations and summaries for the console
+* `app/static/` — The SUBFLIX console (HTML, CSS, JavaScript)
+* `src/features.py` — Shared feature definitions (yearly ↔ monthly watch time)
 * `src/data_prep.py` — Data cleaning and churn target generation
 * `src/train.py` — RandomForest / XGBoost comparison, MLflow logging
 * `src/notify_rules.py` — 10–20–30 day notification rules
 * `src/predict_demo.py` — Prediction demo with sample users
 * `models/churn_model.joblib` — The winning model used by the service
-* `tests/` — Notification rule and API tests
+* `tests/` — Notification rule, API and console tests
 * `dvc.yaml` — Data preparation and training pipeline
 * `requirements.txt` / `requirements-dev.txt` — Service and development dependencies
-* `Dockerfile`, `panel/Dockerfile`, `docker-compose.yml` — Container configuration
+* `Dockerfile`, `docker-compose.yml` — Container configuration
 * `.github/workflows/ci.yml` — Lint, tests and Docker checks on every push/PR
