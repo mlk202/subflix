@@ -86,7 +86,7 @@ class TestApi(unittest.TestCase):
         body = response.json()
         self.assertTrue(body["sent"])
         self.assertEqual(body["notification_action"], "CANCEL_OR_PAUSE_REMINDER")
-        self.assertTrue(body["message"].startswith("Hi Emma, you have not logged in"))
+        self.assertTrue(body["message"].startswith("Hi Emma, we miss you! You have not logged in"))
         send.assert_called_once()
         self.assertEqual(send.call_args.kwargs["topic"], "test-topic")
 

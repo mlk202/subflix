@@ -7,19 +7,7 @@ services:
     environment:
       # Set NTFY_TOPIC in a .env file next to this file to enable phone notifications
       NTFY_TOPIC: ${NTFY_TOPIC:-}
-
-  panel:
-    build:
-      context: .
-      dockerfile: panel/Dockerfile
-    image: subflix-panel
-    ports:
-      - "8501:8501"
-    environment:
-      SUBFLIX_API_URL: http://api:8000
       SUBFLIX_DATA_DIR: /app/data
     volumes:
+      # Subscriber data (from dvc pull / dvc repro) and the console's saved users and notifications
       - ./data:/app/data
-    depends_on:
-      api:
-        condition: service_healthy
