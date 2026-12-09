@@ -15,6 +15,7 @@ stages:
     outs:
       - models/churn_model.joblib:
           cache: false
+      - data/processed/test_users.csv
     metrics:
       - models/metrics.json:
           cache: false

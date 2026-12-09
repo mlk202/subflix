@@ -13,3 +13,7 @@ mlruns/
 # Candidate models created during training (the service only uses churn_model.joblib)
 models/randomforest_model.joblib
 models/xgboost_model.joblib
+
+# Local settings and data created by the control panel
+.env
+data/panel/

@@ -44,6 +44,11 @@ X_train, X_val, y_train, y_val = train_test_split(
     X_temp, y_temp, test_size=1/3, random_state=42, stratify=y_temp
 )
 
+# Users the model never sees during training; the control panel uses them as "current subscribers"
+df.loc[X_test.index, ["User_ID"]].to_csv(
+    "data/processed/test_users.csv", index=False, lineterminator="\n"
+)
+
 print(f"Training Set: {X_train.shape[0]} rows (60%)")
 print(f"Validation Set: {X_val.shape[0]} rows (30%)")
 print(f"Test Set: {X_test.shape[0]} rows (10%)")

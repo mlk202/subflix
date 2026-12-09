@@ -67,6 +67,39 @@ Example response:
 | `monthly_watch_time_hours` | Monthly watch time (hours, ≥ 0) |
 | `days_since_last_login` | Days since last login (≥ 0) |
 
+## Control Panel
+
+A Streamlit panel for the platform team (`panel/app.py`), running as a separate service that calls the API:
+
+* **Find subscriber:** search the 2,500 held-out test users (never seen by the model during training) by name or ID.
+* **Add new user:** enter a user by hand; IDs continue the dataset numbering (25001, 25002, ...).
+* For each user: churn probability, risk level, the triggered notification rule and a lock-screen preview of the notification.
+* **Send to phone:** sends the notification as a real push notification through [ntfy](https://ntfy.sh).
+* **Sent notifications** history and a **Model** tab with the metrics and the rules.
+
+### Phone notifications (ntfy)
+
+1. Install the **ntfy** app on your phone and subscribe to a hard-to-guess topic name.
+2. Copy `.env.example` to `.env` and set `NTFY_TOPIC` to that topic name (`.env` is not committed).
+
+Anyone who knows the topic name can read its messages, so only use demo data.
+
+### Running the panel
+
+With Docker (API + panel):
+```bash
+docker compose up --build
+```
+Then open `http://localhost:8501`. The panel reads the data from `data/` (run `dvc pull` and `dvc repro` first).
+
+Locally, in two terminals:
+```bash
+# Terminal 1 (PowerShell: $env:NTFY_TOPIC="your-topic")
+NTFY_TOPIC=your-topic uvicorn app.main:app
+# Terminal 2
+streamlit run panel/app.py
+```
+
 ## Running
 
 ### With Docker
@@ -118,7 +151,8 @@ One-time setup on each machine:
 
 ## Project Structure
 
-* `app/main.py` — FastAPI service (`/health`, `/predict`)
+* `app/main.py` — FastAPI service (`/health`, `/predict`, `/notify`, `/model/info`)
+* `panel/` — Streamlit control panel for the platform team
 * `src/data_prep.py` — Data cleaning and churn target generation
 * `src/train.py` — RandomForest / XGBoost comparison, MLflow logging
 * `src/notify_rules.py` — 10–20–30 day notification rules
@@ -127,5 +161,5 @@ One-time setup on each machine:
 * `tests/` — Notification rule and API tests
 * `dvc.yaml` — Data preparation and training pipeline
 * `requirements.txt` / `requirements-dev.txt` — Service and development dependencies
-* `Dockerfile`, `.dockerignore` — Container configuration
+* `Dockerfile`, `panel/Dockerfile`, `docker-compose.yml` — Container configuration
 * `.github/workflows/ci.yml` — Lint, tests and Docker checks on every push/PR
