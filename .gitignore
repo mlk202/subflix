@@ -14,6 +14,6 @@ mlruns/
 models/randomforest_model.joblib
 models/xgboost_model.joblib
 
-# Local settings and data created by the control panel
+# Local settings and data created by the console
 .env
-data/panel/
+data/console/

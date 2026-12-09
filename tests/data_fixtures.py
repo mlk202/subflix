@@ -1,4 +1,4 @@
-"""Small fake dataset used by the panel tests."""
+"""Small fake dataset used by the console tests."""
 
 from pathlib import Path
 

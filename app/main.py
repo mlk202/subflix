@@ -2,24 +2,32 @@ import json
 import os
 import urllib.error
 import urllib.request
+from functools import lru_cache
 from pathlib import Path
 
 import joblib
 import pandas as pd
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from app import insights
+from app.store import NewUserStore, NotificationLog, Subscriber, data_dir, load_test_subscribers
+from src.features import model_features, monthly_from_yearly
 from src.notify_rules import get_notification_action
 
 MODEL_PATH = Path("models/churn_model.joblib")
 METRICS_PATH = Path("models/metrics.json")
+STATIC_DIR = Path(__file__).parent / "static"
 NTFY_SERVER = os.getenv("NTFY_SERVER", "https://ntfy.sh").rstrip("/")
 _cached_model = None
+_scorer = None
 
 app = FastAPI(
     title="SUBFLIX Churn & Notification API",
-    description="Predicts probabilistic churn risk and evaluates subscription notifications.",
-    version="1.0.0",
+    description="Predicts churn risk, evaluates subscription notifications and serves the SUBFLIX console.",
+    version="2.0.0",
 )
 
 
@@ -27,12 +35,20 @@ class UserRequest(BaseModel):
     user_id: int = 101
     age: int = Field(default=28, ge=13, le=120)
     subscription_tier: int = Field(default=3, ge=1, le=3)
-    monthly_watch_time_hours: float = Field(default=2.0, ge=0.0)
+    monthly_watch_time_hours: float = Field(default=2.0, ge=0.0, le=744.0)
     days_since_last_login: float = Field(default=32.0, ge=0.0)
 
 
 class NotifyRequest(UserRequest):
     name: str | None = Field(default=None, max_length=100)
+
+
+class NewUserRequest(BaseModel):
+    name: str | None = Field(default=None, max_length=100)
+    age: int = Field(ge=13, le=120)
+    subscription_tier: int = Field(ge=1, le=3)
+    monthly_watch_time_hours: float = Field(ge=0.0, le=744.0)
+    days_since_last_login: int = Field(ge=0, le=3650)
 
 
 def get_model():
@@ -43,6 +59,21 @@ def get_model():
         return None
     _cached_model = joblib.load(MODEL_PATH)
     return _cached_model
+
+
+def require_model():
+    model = get_model()
+    if model is None:
+        raise HTTPException(status_code=503, detail="Trained model not found. Run src/train.py first.")
+    return model
+
+
+def get_scorer() -> insights.Scorer:
+    global _scorer
+    model = require_model()
+    if _scorer is None or _scorer.model is not model:
+        _scorer = insights.Scorer(model)
+    return _scorer
 
 
 def evaluate_user(
@@ -66,9 +97,47 @@ def evaluate_user(
     }
 
 
+def get_ntfy_topic() -> str:
+    return os.getenv("NTFY_TOPIC", "").strip()
+
+
+def send_push_notification(topic: str, title: str, message: str) -> None:
+    request = urllib.request.Request(
+        f"{NTFY_SERVER}/{topic}",
+        data=message.encode("utf-8"),
+        headers={"Title": title, "Tags": "tv", "Priority": "high"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=10) as response:
+        response.read()
+
+
+def require_topic() -> str:
+    topic = get_ntfy_topic()
+    if not topic:
+        raise HTTPException(
+            status_code=503,
+            detail="Phone notifications are not configured. Set the NTFY_TOPIC environment variable.",
+        )
+    return topic
+
+
+def push(message: str) -> None:
+    topic = require_topic()
+    try:
+        send_push_notification(topic=topic, title="SUBFLIX", message=message)
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise HTTPException(
+            status_code=502, detail=f"Could not reach the notification service: {exc}"
+        ) from exc
+
+
+# ---------- Core API ----------
+
+
 @app.get("/")
 def root():
-    return {"service": "SUBFLIX MLOps API", "status": "running", "docs": "/docs"}
+    return {"service": "SUBFLIX MLOps API", "status": "running", "docs": "/docs", "console": "/app/"}
 
 
 @app.get("/health")
@@ -89,24 +158,13 @@ def model_info():
 
 @app.post("/predict")
 def predict_user(user: UserRequest):
-    model = get_model()
-    if model is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Trained model not found. Run src/train.py first.",
-        )
-
-    features = pd.DataFrame(
-        [
-            {
-                "Age": user.age,
-                "subscription_tier": user.subscription_tier,
-                "Watch_Time_Hours": user.monthly_watch_time_hours,
-                "days_since_last_login": user.days_since_last_login,
-            }
-        ]
+    model = require_model()
+    features = model_features(
+        age=user.age,
+        subscription_tier=user.subscription_tier,
+        monthly_watch_time_hours=user.monthly_watch_time_hours,
+        days_since_last_login=user.days_since_last_login,
     )
-
     churn_pred = int(model.predict(features)[0])
     churn_prob = float(model.predict_proba(features)[0][1])
 
@@ -116,7 +174,6 @@ def predict_user(user: UserRequest):
         monthly_watch_time_hours=user.monthly_watch_time_hours,
         subscription_tier=user.subscription_tier,
     )
-
     return {
         **notification,
         "churn_prediction": churn_pred,
@@ -124,38 +181,9 @@ def predict_user(user: UserRequest):
     }
 
 
-def get_ntfy_topic() -> str:
-    return os.getenv("NTFY_TOPIC", "").strip()
-
-
-def personalize_message(message: str, name: str | None) -> str:
-    """Adds a greeting with the user's first name, e.g. 'Hi Emma, you have ...'."""
-    first_name = (name or "").strip().split(" ")[0]
-    if not first_name:
-        return message
-    return f"Hi {first_name}, {message[:1].lower()}{message[1:]}"
-
-
-def send_push_notification(topic: str, title: str, message: str) -> None:
-    request = urllib.request.Request(
-        f"{NTFY_SERVER}/{topic}",
-        data=message.encode("utf-8"),
-        headers={"Title": title, "Tags": "tv", "Priority": "high"},
-        method="POST",
-    )
-    with urllib.request.urlopen(request, timeout=10) as response:
-        response.read()
-
-
 @app.post("/notify")
 def notify_user(user: NotifyRequest):
-    topic = get_ntfy_topic()
-    if not topic:
-        raise HTTPException(
-            status_code=503,
-            detail="Notifications are not configured. Set the NTFY_TOPIC environment variable.",
-        )
-
+    require_topic()
     action, message = get_notification_action(
         days_since_last_login=user.days_since_last_login,
         monthly_watch_time_hours=user.monthly_watch_time_hours,
@@ -164,39 +192,125 @@ def notify_user(user: NotifyRequest):
     if action == "NO_NOTIFICATION":
         return {"user_id": user.user_id, "sent": False, "notification_action": action, "message": message}
 
-    text = personalize_message(message, user.name)
-    try:
-        send_push_notification(topic=topic, title="SUBFLIX", message=text)
-    except (urllib.error.URLError, TimeoutError) as exc:
-        raise HTTPException(
-            status_code=502, detail=f"Could not reach the notification service: {exc}"
-        ) from exc
-
+    text = insights.personalize(message, user.name)
+    push(text)
     return {"user_id": user.user_id, "sent": True, "notification_action": action, "message": text}
+
+
+# ---------- Console API ----------
+
+
+@lru_cache(maxsize=4)
+def _test_subscribers(base: str) -> tuple[Subscriber, ...]:
+    return tuple(load_test_subscribers(Path(base)))
+
+
+def all_subscribers() -> list[Subscriber]:
+    base = data_dir()
+    return list(_test_subscribers(str(base.resolve()))) + NewUserStore(base).load()
+
+
+def find_subscriber(user_id: int) -> Subscriber:
+    for user in all_subscribers():
+        if user.user_id == user_id:
+            return user
+    raise HTTPException(status_code=404, detail=f"Subscriber #{user_id} not found.")
+
+
+@app.get("/api/status")
+def console_status():
+    users = all_subscribers()
+    return {
+        "model_loaded": get_model() is not None,
+        "notifications_enabled": bool(get_ntfy_topic()),
+        "subscribers": len(users),
+        "data_available": len(users) > 0,
+        "next_user_id": NewUserStore().next_user_id(),
+    }
+
+
+@app.get("/api/overview")
+def console_overview():
+    return insights.overview(all_subscribers(), get_scorer(), NotificationLog())
+
+
+@app.get("/api/subscribers")
+def search_subscribers(q: str = "", limit: int = 8):
+    query = q.strip().lower()
+    users = all_subscribers()
+    if query:
+        users = [
+            u
+            for u in users
+            if query in u.name.lower() or query == str(u.user_id) or query in u.country.lower()
+        ]
+        users.sort(key=lambda u: (not u.name.lower().startswith(query), u.name))
+    return [u.summary() for u in users[: max(1, min(limit, 50))]]
+
+
+@app.get("/api/subscribers/{user_id}")
+def subscriber_detail(user_id: int):
+    return insights.subscriber_detail(find_subscriber(user_id), get_scorer(), NotificationLog())
+
+
+@app.post("/api/subscribers", status_code=201)
+def create_subscriber(request: NewUserRequest):
+    user = NewUserStore().add(**request.model_dump())
+    return insights.subscriber_detail(user, get_scorer(), NotificationLog())
+
+
+@app.post("/api/subscribers/{user_id}/notify")
+def notify_subscriber(user_id: int):
+    user = find_subscriber(user_id)
+    decision = insights.decide(user)
+    if not decision["sends"]:
+        raise HTTPException(status_code=409, detail="No notification is needed for this subscriber.")
+    push(decision["message"])
+    entry = NotificationLog().add(user, decision["action"], decision["message"])
+    return {"sent": True, "entry": entry}
+
+
+@app.get("/api/notifications")
+def notification_history(limit: int = 200):
+    return NotificationLog().load()[: max(1, min(limit, 1000))]
+
+
+@app.get("/api/model")
+def console_model():
+    model = require_model()
+    metrics = json.loads(METRICS_PATH.read_text(encoding="utf-8")) if METRICS_PATH.exists() else {}
+    test_users = list(_test_subscribers(str(data_dir().resolve())))
+    return insights.model_report(model, metrics, test_users, MODEL_PATH)
+
+
+# ---------- Console UI ----------
+
+
+@app.get("/app", include_in_schema=False)
+def console_redirect():
+    return RedirectResponse(url="/app/")
+
+
+app.mount("/app", StaticFiles(directory=STATIC_DIR, html=True), name="console")
+
+
+# ---------- Dataset helpers ----------
 
 
 def evaluate_dataset_notifications(
     csv_path: str = "data/processed/clean_netflix_users.csv",
 ) -> pd.DataFrame:
     df = pd.read_csv(Path(csv_path))
-
     results = [
         evaluate_user(
             user_id=int(row["User_ID"]),
             days_since_last_login=float(row["days_since_last_login"]),
-            monthly_watch_time_hours=float(row["Watch_Time_Hours"]),
+            monthly_watch_time_hours=monthly_from_yearly(float(row["Watch_Time_Hours"])),
             subscription_tier=int(row["subscription_tier"]),
         )
         for _, row in df.iterrows()
     ]
     return pd.DataFrame(results)
-
-
-def preview_dataset_notifications(
-    csv_path: str = "data/processed/clean_netflix_users.csv",
-    limit: int = 10,
-) -> pd.DataFrame:
-    return evaluate_dataset_notifications(csv_path=csv_path).head(limit)
 
 
 def export_notifications_to_csv(
@@ -205,35 +319,10 @@ def export_notifications_to_csv(
 ) -> Path:
     out_path = Path(output_csv)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    notifications_df = evaluate_dataset_notifications(csv_path=input_csv)
-    notifications_df.to_csv(out_path, index=False)
+    evaluate_dataset_notifications(csv_path=input_csv).to_csv(out_path, index=False, lineterminator="\n")
     return out_path
 
 
 if __name__ == "__main__":
-    print("--- Single User Check ---")
-    sample = evaluate_user(
-        user_id=101,
-        days_since_last_login=5,
-        monthly_watch_time_hours=24.0,
-        subscription_tier=2,
-    )
-    print(sample)
-
-    print("\n--- Dataset Preview (First 10 Users) ---")
-    preview_df = preview_dataset_notifications(limit=10)
-    print(
-        preview_df[
-            [
-                "user_id",
-                "subscription_tier",
-                "monthly_watch_time_hours",
-                "days_since_last_login",
-                "notification_action",
-                "notification_message",
-            ]
-        ].to_string(index=False)
-    )
-
-    saved_path = export_notifications_to_csv()
-    print(f"\nSaved full notifications CSV to: {saved_path}")
+    print(evaluate_user(101, days_since_last_login=5, monthly_watch_time_hours=24.0, subscription_tier=2))
+    print(f"Saved notifications CSV to: {export_notifications_to_csv()}")

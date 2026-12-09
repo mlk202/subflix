@@ -1,4 +1,0 @@
-# Packages for the Streamlit control panel
-streamlit>=1.50,<2.0
-requests>=2.32,<3.0
-pandas==3.0.6
