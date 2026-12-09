@@ -79,6 +79,17 @@ jobs:
           done
           exit 1
 
-      - name: Stop container
+      - name: Build and start the control panel image
+        run: |
+          docker build -f panel/Dockerfile -t subflix-panel .
+          docker run -d -p 8501:8501 --name subflix-panel subflix-panel
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8501/_stcore/health; then echo; exit 0; fi
+            sleep 2
+          done
+          docker logs subflix-panel
+          exit 1
+
+      - name: Stop containers
         if: always()
-        run: docker rm -f subflix-container || true
+        run: docker rm -f subflix-container subflix-panel || true
