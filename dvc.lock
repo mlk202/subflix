@@ -25,9 +25,13 @@ stages:
       size: 576252
     - path: src/train.py
       hash: md5
-      md5: 0cb8958ec4169fe23aba37e3e4f330da
-      size: 3281
+      md5: 6ee7d783398f096f5c6d89d024be0551
+      size: 3495
     outs:
+    - path: data/processed/test_users.csv
+      hash: md5
+      md5: cffd72062a2262a5d889451480ca8807
+      size: 13929
     - path: models/churn_model.joblib
       hash: md5
       md5: a12ebe94a3aad2e22670ca876674f47d
