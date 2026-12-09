@@ -6,6 +6,19 @@ A customer churn prediction service that combines an **XGBoost** model trained o
 
 > **Note:** The dataset has no real churn label, so the `is_churn` target is generated in `src/data_prep.py` by a probabilistic formula based on days since last login, watch time, subscription tier and age.
 
+## Model Performance
+
+Both models are trained on the same split; the winner is chosen by validation accuracy. Results from `dvc repro` (`models/metrics.json`):
+
+| Model | Split | Accuracy | Precision | Recall | F1 | ROC-AUC |
+|---|---|---|---|---|---|---|
+| **XGBoost** (selected) | Validation | 74.72% | 71.35% | 66.69% | 68.94% | 82.70% |
+| **XGBoost** (selected) | Test | 74.48% | 69.80% | 69.27% | 69.53% | 81.48% |
+| RandomForest | Validation | 74.56% | 70.94% | 66.94% | 68.88% | 81.68% |
+| RandomForest | Test | 73.28% | 68.72% | 66.89% | 67.79% | 80.46% |
+
+The churn rate in the generated target is 42.06%.
+
 ## Notification Rules
 
 Based on the time since the user's last login, the system produces the following actions in order of priority:

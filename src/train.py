@@ -96,11 +96,12 @@ for name, model in models.items():
 model_path = "models/churn_model.joblib"
 joblib.dump(best_model, model_path)
 
-with open("models/metrics.json", "w", encoding="utf-8") as f:
+with open("models/metrics.json", "w", encoding="utf-8", newline="\n") as f:
     json.dump(
         {"model": best_model_name, **best_metrics},
         f,
         indent=2,
     )
+    f.write("\n")
 
 print(f"\n[INFO] Winning model ({best_model_name}) successfully saved to: {model_path}")
