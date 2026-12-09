@@ -1,0 +1,7 @@
+# Use LF line endings on every platform so files (and DVC hashes) are identical
+* text=auto eol=lf
+
+# Binary files must never be converted
+*.joblib binary
+*.pkl binary
+*.png binary

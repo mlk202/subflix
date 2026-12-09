@@ -62,7 +62,7 @@ def preprocess_data(df: pd.DataFrame) -> pd.DataFrame:
 def save_processed_data(df: pd.DataFrame, output_path: str) -> None:
     """Persists cleaned and engineered dataframe to CSV."""
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
-    df.to_csv(output_path, index=False)
+    df.to_csv(output_path, index=False, lineterminator="\n")
     print(f"[INFO] Processed dataset saved to: {output_path}")
 
 
