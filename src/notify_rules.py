@@ -14,8 +14,8 @@ def get_notification_action(
         return (
             "CANCEL_OR_PAUSE_REMINDER",
             (
-                "You have not logged in for 30 or more days (high churn risk); "
-                "you can cancel or pause your subscription."
+                "We miss you! You have not logged in for 30 or more days. "
+                "If you are taking a break, you can cancel or pause your subscription anytime."
             ),
         )
 
@@ -23,8 +23,8 @@ def get_notification_action(
         return (
             "DOWNGRADE_PLAN_SUGGESTION",
             (
-                "You have not logged in for 20 to 29 days (medium churn risk); "
-                "you can downgrade your plan to fit your budget."
+                "You have not logged in for 20 to 29 days. "
+                "A smaller plan may suit you better; you can downgrade anytime."
             ),
         )
 
@@ -32,8 +32,8 @@ def get_notification_action(
         return (
             "CONTENT_RECOMMENDATION",
             (
-                "You have not logged in for 10 to 19 days (low churn risk); "
-                "check out new personalized content recommendations."
+                "You have not logged in for 10 to 19 days. "
+                "New titles are waiting: check out your personalized content recommendations."
             ),
         )
 
@@ -41,8 +41,8 @@ def get_notification_action(
         return (
             "DOWNGRADE_PLAN_SUGGESTION",
             (
-                "You have watched 4 hours or less this month; "
-                "you can downgrade your plan to fit your budget."
+                "You have watched 4 hours or less this month. "
+                "You can downgrade your plan to fit your budget."
             ),
         )
 
@@ -50,8 +50,8 @@ def get_notification_action(
         return (
             "UPGRADE_PLAN_SUGGESTION",
             (
-                "You have been very active this month; "
-                "you can upgrade your plan for higher quality or extra screens."
+                "You have been very active this month! "
+                "Upgrade your plan for higher quality and extra screens."
             ),
         )
 
