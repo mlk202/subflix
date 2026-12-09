@@ -1,3 +1,4 @@
+import os
 import unittest
 from unittest.mock import patch
 
@@ -62,6 +63,42 @@ class TestApi(unittest.TestCase):
         with patch("app.main.get_model", return_value=None):
             response = client.post("/predict", json={})
         self.assertEqual(response.status_code, 503)
+
+    def test_model_info_returns_metrics(self):
+        response = client.get("/model/info")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("test", response.json())
+        self.assertIn("accuracy", response.json()["test"])
+
+    def test_notify_requires_topic(self):
+        with patch.dict(os.environ, {"NTFY_TOPIC": ""}):
+            response = client.post("/notify", json={"days_since_last_login": 40})
+        self.assertEqual(response.status_code, 503)
+
+    def test_notify_sends_personalized_message(self):
+        with patch.dict(os.environ, {"NTFY_TOPIC": "test-topic"}), patch(
+            "app.main.send_push_notification"
+        ) as send:
+            response = client.post(
+                "/notify", json={"user_id": 3, "name": "Emma Davis", "days_since_last_login": 40}
+            )
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertTrue(body["sent"])
+        self.assertEqual(body["notification_action"], "CANCEL_OR_PAUSE_REMINDER")
+        self.assertTrue(body["message"].startswith("Hi Emma, you have not logged in"))
+        send.assert_called_once()
+        self.assertEqual(send.call_args.kwargs["topic"], "test-topic")
+
+    def test_notify_skips_when_no_notification_needed(self):
+        payload = {"days_since_last_login": 2, "monthly_watch_time_hours": 10, "subscription_tier": 2}
+        with patch.dict(os.environ, {"NTFY_TOPIC": "test-topic"}), patch(
+            "app.main.send_push_notification"
+        ) as send:
+            response = client.post("/notify", json=payload)
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.json()["sent"])
+        send.assert_not_called()
 
 
 if __name__ == "__main__":
