@@ -1,0 +1,38 @@
+schema: '2.0'
+stages:
+  prepare:
+    cmd: python src/data_prep.py
+    deps:
+    - path: data/raw/netflix_users.csv
+      hash: md5
+      md5: af623daccdb15ed6cc8ebad8c3f3cf2f
+      size: 1560847
+    - path: src/data_prep.py
+      hash: md5
+      md5: 54d16911a7139e1e5d353a054b8ad935
+      size: 2577
+    outs:
+    - path: data/processed/clean_netflix_users.csv
+      hash: md5
+      md5: b66dbe83efc8131ad073f9e3f1a67265
+      size: 576252
+  train:
+    cmd: python src/train.py
+    deps:
+    - path: data/processed/clean_netflix_users.csv
+      hash: md5
+      md5: b66dbe83efc8131ad073f9e3f1a67265
+      size: 576252
+    - path: src/train.py
+      hash: md5
+      md5: 0cb8958ec4169fe23aba37e3e4f330da
+      size: 3281
+    outs:
+    - path: models/churn_model.joblib
+      hash: md5
+      md5: a12ebe94a3aad2e22670ca876674f47d
+      size: 361634
+    - path: models/metrics.json
+      hash: md5
+      md5: f289e7639b7283d6dcbb31ed588554aa
+      size: 380
