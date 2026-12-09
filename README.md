@@ -96,6 +96,26 @@ python -m src.predict_demo
 ```
 The raw data (`data/raw/netflix_users.csv`) is tracked with DVC and is not committed to Git.
 
+### Data Storage (DVC Remote on Google Drive)
+
+The data is stored in the `subflix-data` Google Drive folder (default remote `gdrive` in `.dvc/config`).
+
+One-time setup on each machine:
+
+1. Ask the project owner for access to the `subflix-data` Drive folder and for the Google OAuth client ID and secret.
+2. Install the Google Drive plugin and save the credentials locally (they are written to `.dvc/config.local`, which is not committed):
+   ```bash
+   pip install dvc-gdrive
+   dvc remote modify --local gdrive gdrive_client_id "<client-id>"
+   dvc remote modify --local gdrive gdrive_client_secret "<client-secret>"
+   ```
+3. Download the data, or upload new data:
+   ```bash
+   dvc pull     # download data from Google Drive
+   dvc push     # upload data to Google Drive
+   ```
+   The first command opens a browser window to sign in with Google.
+
 ## Project Structure
 
 * `app/main.py` — FastAPI service (`/health`, `/predict`)
