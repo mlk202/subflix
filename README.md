@@ -60,7 +60,7 @@ Example response:
   "notification_action": "CANCEL_OR_PAUSE_REMINDER",
   "notification_message": "We miss you! You have not logged in for 30 or more days. If you are taking a break, you can cancel or pause your subscription anytime.",
   "churn_prediction": 1,
-  "churn_probability": 0.6735
+  "churn_probability": 0.5497
 }
 ```
 
