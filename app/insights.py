@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from app.store import NotificationLog, Subscriber
+from app.store import NotificationLog, Subscriber, format_name
 from src.features import MODEL_FEATURES, dataset_hours_from_monthly
 from src.notify_rules import get_notification_action
 
@@ -51,8 +51,8 @@ def rule_reason(action: str, days: float, monthly_hours: float) -> str:
 
 
 def personalize(message: str, name: str | None) -> str:
-    first_name = (name or "").strip().split(" ")[0]
-    if not first_name or first_name == "New":
+    first_name = format_name(name).split(" ")[0]
+    if first_name == "New":
         return message
     return f"Hi {first_name}, {message[:1].lower()}{message[1:]}"
 
@@ -88,9 +88,11 @@ def decide(user: Subscriber) -> dict:
 class Scorer:
     """Caches model probabilities per user, so the overview does not re-score everyone."""
 
-    def __init__(self, model):
+    def __init__(self, model, reference: list[Subscriber] | None = None):
         self.model = model
         self._cache: dict[tuple, float] = {}
+        self.averages = averages(reference or [])
+        self.reference_size = len(reference or [])
 
     @staticmethod
     def _key(user: Subscriber) -> tuple:
@@ -119,16 +121,37 @@ class Scorer:
             "Watch_Time_Hours": f"{user.monthly_watch_time_hours:.1f} h / month",
             "days_since_last_login": f"{user.days_since_last_login} days",
         }
+        avg = self.averages
+        typical = {
+            "Age": f"{avg['age']:.0f} years" if avg else None,
+            "subscription_tier": avg.get("plan") if avg else None,
+            "Watch_Time_Hours": f"{avg['monthly_watch_time_hours']:.1f} h / month" if avg else None,
+            "days_since_last_login": f"{avg['days_since_last_login']:.0f} days" if avg else None,
+        }
         factors = [
             {
                 "feature": FEATURE_LABELS[name],
                 "value": values[name],
+                "average": typical[name],
                 "impact": round(float(impact), 4),
                 "effect": "raises" if impact > 0 else "lowers",
             }
             for name, impact in zip(MODEL_FEATURES, contribs[: len(MODEL_FEATURES)], strict=True)
         ]
         return sorted(factors, key=lambda f: abs(f["impact"]), reverse=True)
+
+
+def averages(users: list[Subscriber]) -> dict:
+    """Typical values of the reference subscribers, used to explain "compared with whom"."""
+    if not users:
+        return {}
+    plans = pd.Series([u.plan for u in users])
+    return {
+        "age": float(np.mean([u.age for u in users])),
+        "monthly_watch_time_hours": float(np.mean([u.monthly_watch_time_hours for u in users])),
+        "days_since_last_login": float(np.mean([u.days_since_last_login for u in users])),
+        "plan": str(plans.mode().iloc[0]),
+    }
 
 
 def subscriber_detail(user: Subscriber, scorer: Scorer, log: NotificationLog) -> dict:
