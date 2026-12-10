@@ -6,7 +6,7 @@ A customer churn prediction service that combines an **XGBoost** model trained o
 
 > **Note:** The dataset has no real churn label, so the `is_churn` target is generated in `src/data_prep.py` by a probabilistic formula based on days since last login, watch time, subscription tier and age.
 
-> **Watch time:** `Watch_Time_Hours` in the dataset covers one year (values range from 0 to 1,000 hours and the last logins span exactly 2024-03-08 to 2025-03-08). The model is trained on this yearly value; the API, the console and the notification rules use monthly watch time (yearly ÷ 12). The conversion lives in `src/features.py`.
+> **Watch time:** The [dataset documentation](https://www.kaggle.com/datasets/smayanj/netflix-users-database) defines `Watch_Time_Hours` as the total hours watched in the last month. Because the dataset is synthetic, its values are spread evenly between 0 and 1,000 hours, while a month has at most 744 hours. We keep the monthly meaning and scale every value by the same factor (÷ 12): the average becomes ~42 hours per month (about 1.4 hours per day), in line with real-world Netflix viewing, and the maximum ~83 hours. The notification rules, the API and the console use these monthly hours; the model receives the original dataset scale, so its predictions are unchanged. The conversion lives in `src/features.py`.
 
 ## Model Performance
 
@@ -155,7 +155,7 @@ One-time setup on each machine:
 * `app/main.py` — FastAPI service: prediction API, console API and the console itself
 * `app/store.py`, `app/insights.py` — Subscriber data, scoring, explanations and summaries for the console
 * `app/static/` — The SUBFLIX console (HTML, CSS, JavaScript)
-* `src/features.py` — Shared feature definitions (yearly ↔ monthly watch time)
+* `src/features.py` — Shared feature definitions and the watch time scaling
 * `src/data_prep.py` — Data cleaning and churn target generation
 * `src/train.py` — RandomForest / XGBoost comparison, MLflow logging
 * `src/notify_rules.py` — 10–20–30 day notification rules
