@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.features import monthly_from_yearly
+from src.features import monthly_hours_from_dataset
 
 TIER_NAMES = {1: "Basic", 2: "Standard", 3: "Premium"}
 
@@ -77,7 +77,7 @@ def load_test_subscribers(base: Path | None = None) -> list[Subscriber]:
             name=str(row.Name),
             age=int(row.Age),
             subscription_tier=int(row.subscription_tier),
-            monthly_watch_time_hours=monthly_from_yearly(float(row.Watch_Time_Hours)),
+            monthly_watch_time_hours=monthly_hours_from_dataset(float(row.Watch_Time_Hours)),
             days_since_last_login=int(row.days_since_last_login),
             country=str(row.Country),
             favorite_genre=str(row.Favorite_Genre),

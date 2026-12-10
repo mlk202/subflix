@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from app.store import NotificationLog, Subscriber
-from src.features import MODEL_FEATURES, MONTHS_PER_YEAR
+from src.features import MODEL_FEATURES, dataset_hours_from_monthly
 from src.notify_rules import get_notification_action
 
 # Display-only thresholds for the churn probability; they do not affect the notification rules.
@@ -62,7 +62,7 @@ def features_frame(users: list[Subscriber]) -> pd.DataFrame:
         {
             "Age": [u.age for u in users],
             "subscription_tier": [u.subscription_tier for u in users],
-            "Watch_Time_Hours": [u.monthly_watch_time_hours * MONTHS_PER_YEAR for u in users],
+            "Watch_Time_Hours": [dataset_hours_from_monthly(u.monthly_watch_time_hours) for u in users],
             "days_since_last_login": [u.days_since_last_login for u in users],
         },
         columns=MODEL_FEATURES,
