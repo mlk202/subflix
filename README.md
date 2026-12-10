@@ -112,6 +112,18 @@ docker compose up --build
 ```
 Open the console at `http://localhost:8000/app/` and the API docs at `http://localhost:8000/docs`. The console reads subscriber data from `data/` (run `dvc pull` and `dvc repro` first). Stop it with `docker compose down`.
 
+### Desktop shortcut
+
+Create a **SUBFLIX** shortcut on your desktop once; after that, double-clicking it gets the latest version (`git pull`), starts the API with your `NTFY_TOPIC` from `.env`, and opens the console in your browser. If SUBFLIX is already running, it only opens the console.
+
+```bash
+# Windows (PowerShell, in the project folder)
+powershell -ExecutionPolicy Bypass -File scripts\install-desktop-shortcut.ps1
+# macOS (Terminal, in the project folder)
+bash scripts/install-desktop-shortcut.sh
+```
+The installer asks for your ntfy topic the first time and saves it to `.env`. Keep the window that opens while you use SUBFLIX; closing it stops the service. The project's virtual environment (`.venv`) and data (`dvc pull`) must be set up first.
+
 ### Locally
 ```bash
 poetry install                     # or: pip install -r requirements-dev.txt
@@ -164,5 +176,6 @@ One-time setup on each machine:
 * `tests/` — Notification rule, API and console tests
 * `dvc.yaml` — Data preparation and training pipeline
 * `requirements.txt` / `requirements-dev.txt` — Service and development dependencies
+* `scripts/` — Desktop launchers for Windows and macOS
 * `Dockerfile`, `docker-compose.yml` — Container configuration
 * `.github/workflows/ci.yml` — Lint, tests and Docker checks on every push/PR
