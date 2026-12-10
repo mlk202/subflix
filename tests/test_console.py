@@ -28,7 +28,7 @@ class ConsoleTestCase(unittest.TestCase):
 
 
 class TestStore(ConsoleTestCase):
-    def test_loads_only_test_split_users_with_monthly_watch_time(self):
+    def test_loads_only_test_split_users_with_scaled_watch_time(self):
         users = load_test_subscribers(self.base)
         self.assertEqual([u.user_id for u in users], [3, 1])  # sorted by name
         emma = users[0]
