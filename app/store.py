@@ -88,6 +88,17 @@ def load_test_subscribers(base: Path | None = None) -> list[Subscriber]:
     ]
 
 
+def format_name(name: str | None) -> str:
+    """Capitalizes the first letter of each word (Turkish-aware: i -> İ, ı -> I)."""
+
+    def capitalize(word: str) -> str:
+        first = {"i": "İ", "ı": "I"}.get(word[:1], word[:1].upper())
+        return first + word[1:]
+
+    words = (name or "").split()
+    return " ".join(capitalize(word) for word in words) or "New user"
+
+
 def dataset_max_user_id(base: Path | None = None) -> int:
     raw_path = (base or data_dir()) / "raw" / "netflix_users.csv"
     if not raw_path.exists():
@@ -96,21 +107,46 @@ def dataset_max_user_id(base: Path | None = None) -> int:
 
 
 class NewUserStore:
-    """Users added by hand in the console, saved to data/console/new_users.json."""
+    """Users added by hand in the console, saved to data/console/new_users.json.
+
+    The file also keeps the last assigned ID, so a removed user's ID is never reused.
+    """
 
     def __init__(self, base: Path | None = None):
         self.base = base or data_dir()
         self.path = self.base / "console" / "new_users.json"
 
-    def load(self) -> list[Subscriber]:
+    def _read(self) -> dict:
         if not self.path.exists():
-            return []
-        return [Subscriber(**item) for item in json.loads(self.path.read_text(encoding="utf-8"))]
+            return {"last_user_id": 0, "users": []}
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        if isinstance(data, list):  # older format: a plain list of users
+            data = {"last_user_id": max((u["user_id"] for u in data), default=0), "users": data}
+        return data
+
+    def _write(self, data: dict) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    def load(self) -> list[Subscriber]:
+        return [Subscriber(**item) for item in self._read()["users"]]
 
     def next_user_id(self) -> int:
-        """Continues the dataset numbering: 25001, 25002, ..."""
-        existing = [user.user_id for user in self.load()]
-        return max([dataset_max_user_id(self.base), *existing]) + 1
+        """Continues the dataset numbering: 25001, 25002, ... IDs of removed users are not reused."""
+        data = self._read()
+        existing = [u["user_id"] for u in data["users"]]
+        return max([dataset_max_user_id(self.base), data["last_user_id"], *existing]) + 1
+
+    def remove(self, user_id: int) -> bool:
+        with _lock:
+            data = self._read()
+            remaining = [u for u in data["users"] if u["user_id"] != user_id]
+            if len(remaining) == len(data["users"]):
+                return False
+            data["last_user_id"] = max([data["last_user_id"], *(u["user_id"] for u in data["users"])])
+            data["users"] = remaining
+            self._write(data)
+        return True
 
     def add(
         self,
@@ -123,16 +159,17 @@ class NewUserStore:
         with _lock:
             user = Subscriber(
                 user_id=self.next_user_id(),
-                name=(name or "").strip() or "New user",
+                name=format_name(name),
                 age=age,
                 subscription_tier=subscription_tier,
                 monthly_watch_time_hours=monthly_watch_time_hours,
                 days_since_last_login=days_since_last_login,
                 is_new=True,
             )
-            users = self.load() + [user]
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps([asdict(u) for u in users], indent=2), encoding="utf-8")
+            data = self._read()
+            data["users"].append(asdict(user))
+            data["last_user_id"] = max(data["last_user_id"], user.user_id)
+            self._write(data)
         return user
 
 

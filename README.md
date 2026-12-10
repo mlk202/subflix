@@ -77,8 +77,8 @@ A web console for the retention team, served by the API at **`http://localhost:8
 
 * **Overview:** key figures, churn probability distribution, planned notifications and the subscribers who need attention first.
 * **Subscribers:** search the 2,500 held-out test users (never seen by the model during training) and the users added in the console.
-* **Subscriber page:** churn probability, the factors behind it (XGBoost SHAP values), the planned notification with a lock-screen preview, **Send to phone**, and the notification history.
-* **Add user:** enter a subscriber by hand; IDs continue the dataset numbering (25001, 25002, ...).
+* **Subscriber page:** churn probability, the factors behind it compared with a typical subscriber (XGBoost SHAP values), the planned notification with a lock-screen preview, **Send to phone**, and the notification history.
+* **Add user:** enter a subscriber by hand; IDs continue the dataset numbering (25001, 25002, ...). Added users can be removed from their page; their IDs are not reused and their notification history is kept.
 * **Notifications:** every notification sent from the console.
 * **Model:** validation and test metrics, test-set outcomes, feature importance and the notification rules.
 
@@ -100,6 +100,7 @@ Anyone who knows the topic name can read its messages, so only use demo data.
 | `GET /api/subscribers?q=` | Search subscribers by name, ID or country |
 | `GET /api/subscribers/{id}` | Profile, prediction, explanation, planned notification and history |
 | `POST /api/subscribers` | Add a subscriber |
+| `DELETE /api/subscribers/{id}` | Remove a subscriber added in the console |
 | `POST /api/subscribers/{id}/notify` | Send the planned notification to the phone |
 | `GET /api/notifications` | Notification history |
 | `GET /api/model` | Metrics, feature importance and test-set confusion matrix |
