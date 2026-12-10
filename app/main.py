@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from app import insights
 from app.store import NewUserStore, NotificationLog, Subscriber, data_dir, load_test_subscribers
-from src.features import model_features, monthly_from_yearly
+from src.features import model_features, monthly_hours_from_dataset
 from src.notify_rules import get_notification_action
 
 MODEL_PATH = Path("models/churn_model.joblib")
@@ -305,7 +305,7 @@ def evaluate_dataset_notifications(
         evaluate_user(
             user_id=int(row["User_ID"]),
             days_since_last_login=float(row["days_since_last_login"]),
-            monthly_watch_time_hours=monthly_from_yearly(float(row["Watch_Time_Hours"])),
+            monthly_watch_time_hours=monthly_hours_from_dataset(float(row["Watch_Time_Hours"])),
             subscription_tier=int(row["subscription_tier"]),
         )
         for _, row in df.iterrows()
