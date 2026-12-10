@@ -240,10 +240,11 @@ function factorsPanel(factors) {
   const maxImpact = Math.max(...factors.map((f) => Math.abs(f.impact)), 0.0001);
   return factors.map((f) => {
     const width = (Math.abs(f.impact) / maxImpact) * 50;
-    return `<div class="factor"><div><div>${esc(f.feature)}</div><div class="val">${esc(f.value)}</div></div>
+    const typical = f.average ? `<div class="typical">Typical subscriber: ${esc(f.average)}</div>` : "";
+    return `<div class="factor"><div><div>${esc(f.feature)}</div><div class="val">${esc(f.value)}</div>${typical}</div>
       <span class="effect ${f.effect}">${f.effect === "raises" ? "Raises risk" : "Lowers risk"}</span>
       <div class="diverge"><span class="${f.effect}" style="width:${width}%"></span></div></div>`;
-  }).join("") + `<p class="panel-note" style="margin:var(--s3) 0 0">How much each value pushes this prediction up or down, from the model's SHAP values.</p>`;
+  }).join("") + `<p class="panel-note" style="margin:var(--s3) 0 0">Each bar shows how much this subscriber's value moves the prediction up or down compared with a typical subscriber (the model's SHAP values). A value can raise the risk and still meet a notification rule; the rules use fixed limits.</p>`;
 }
 
 function historyPanel(history) {
@@ -289,6 +290,7 @@ async function renderSubscriber(id) {
       <div class="who-head"><div class="avatar" aria-hidden="true">${esc(initials(p.name))}</div>
         <div><h1>${esc(p.name)} ${p.is_new ? '<span class="tag">New</span>' : ""}</h1>
           <div class="who-meta"><span class="num">#${p.user_id}</span>${p.country ? `<span>${esc(p.country)}</span>` : ""}<span>${esc(p.plan)} plan</span></div></div></div>
+      ${p.is_new ? `<div class="remove-area" id="remove-area"><button class="btn ghost danger" id="remove-btn">Remove user</button></div>` : ""}
     </div>
     <section class="panel signal">
       <div class="signal-top"><span class="signal-value risk ${pred.risk}">${pct(pred.probability)}</span>
@@ -314,6 +316,9 @@ async function renderSubscriber(id) {
     </div>
     <section class="panel" style="margin-top:var(--s4)"><h2>Notification history</h2><div class="scroll" id="history">${historyPanel(d.history)}</div></section>`;
 
+  const removeArea = document.getElementById("remove-area");
+  if (removeArea) setupRemove(removeArea, p);
+
   const btn = document.getElementById("send-btn");
   if (btn) btn.addEventListener("click", async () => {
     const entry = await sendNotification(p.user_id, btn, document.getElementById("send-msg"));
@@ -322,6 +327,36 @@ async function renderSubscriber(id) {
       document.getElementById("history").innerHTML = historyPanel(d.history);
     }
   });
+}
+
+function setupRemove(area, profile) {
+  const ask = () => {
+    area.innerHTML = `<div class="confirm" role="alertdialog" aria-label="Confirm removal">
+      <span>Remove ${esc(profile.name)} (#${profile.user_id})? This cannot be undone.</span>
+      <button class="btn small danger-solid" id="remove-yes">Remove</button>
+      <button class="btn small ghost" id="remove-no">Cancel</button></div>`;
+    document.getElementById("remove-no").addEventListener("click", reset);
+    document.getElementById("remove-yes").addEventListener("click", remove);
+    document.getElementById("remove-no").focus();
+  };
+  const reset = () => {
+    area.innerHTML = `<button class="btn ghost danger" id="remove-btn">Remove user</button>`;
+    document.getElementById("remove-btn").addEventListener("click", ask);
+  };
+  const remove = async () => {
+    const yes = document.getElementById("remove-yes");
+    yes.disabled = true;
+    yes.textContent = "Removing…";
+    try {
+      await api(`/api/subscribers/${profile.user_id}`, { method: "DELETE" });
+      await loadStatus();
+      toast(`${profile.name} (#${profile.user_id}) removed`);
+      location.hash = "#/subscribers";
+    } catch (e) {
+      area.innerHTML = `<p class="send-error">${esc(e.message)}</p>`;
+    }
+  };
+  document.getElementById("remove-btn").addEventListener("click", ask);
 }
 
 async function sendNotification(userId, button, messageEl) {
@@ -435,14 +470,14 @@ async function renderNotifications() {
   try { entries = await api("/api/notifications"); } catch (e) { errorState(e); return; }
   const body = entries.length
     ? `<div class="scroll"><table class="table"><thead><tr><th>Sent</th><th>Subscriber</th><th>Notification</th><th>Message</th></tr></thead><tbody>${
-      entries.map((n) => `<tr data-id="${n.user_id}"><td class="num">${esc(n.time.replace("T", " "))}</td>
-        <td><span class="person"><span>${esc(n.name)}</span><small>#${n.user_id}</small></span></td>
+      entries.map((n) => `<tr ${n.removed ? 'class="removed"' : `data-id="${n.user_id}"`}><td class="num">${esc(n.time.replace("T", " "))}</td>
+        <td><span class="person"><span>${esc(n.name)} ${n.removed ? '<span class="tag muted">Removed</span>' : ""}</span><small>#${n.user_id}</small></span></td>
         <td>${esc(actionLabel(n.action))}</td><td>${esc(n.message)}</td></tr>`).join("")}</tbody></table></div>`
     : `<div class="empty-state"><h2>No notifications sent yet</h2><p>Open a subscriber and use Send to phone. Sent notifications appear here.</p>
        <p><a class="btn" href="#/overview">Go to overview</a></p></div>`;
   view.innerHTML = `<div class="page-head"><div><h1>Notifications</h1>
     <p class="lede">Every notification sent from this console, newest first.</p></div></div><section class="panel">${body}</section>`;
-  view.querySelectorAll("tbody tr").forEach((tr) => tr.addEventListener("click", () => { location.hash = `#/subscriber/${tr.dataset.id}`; }));
+  view.querySelectorAll("tbody tr[data-id]").forEach((tr) => tr.addEventListener("click", () => { location.hash = `#/subscriber/${tr.dataset.id}`; }));
 }
 
 // ---------- Model ----------

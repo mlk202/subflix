@@ -71,8 +71,9 @@ def require_model():
 def get_scorer() -> insights.Scorer:
     global _scorer
     model = require_model()
-    if _scorer is None or _scorer.model is not model:
-        _scorer = insights.Scorer(model)
+    reference = list(_test_subscribers(str(data_dir().resolve())))
+    if _scorer is None or _scorer.model is not model or _scorer.reference_size != len(reference):
+        _scorer = insights.Scorer(model, reference)
     return _scorer
 
 
@@ -259,6 +260,18 @@ def create_subscriber(request: NewUserRequest):
     return insights.subscriber_detail(user, get_scorer(), NotificationLog())
 
 
+@app.delete("/api/subscribers/{user_id}")
+def remove_subscriber(user_id: int):
+    user = find_subscriber(user_id)
+    if not user.is_new:
+        raise HTTPException(
+            status_code=403,
+            detail="Only users added in the console can be removed. Dataset subscribers are kept.",
+        )
+    NewUserStore().remove(user_id)
+    return {"removed": True, "user_id": user_id, "name": user.name}
+
+
 @app.post("/api/subscribers/{user_id}/notify")
 def notify_subscriber(user_id: int):
     user = find_subscriber(user_id)
@@ -272,7 +285,9 @@ def notify_subscriber(user_id: int):
 
 @app.get("/api/notifications")
 def notification_history(limit: int = 200):
-    return NotificationLog().load()[: max(1, min(limit, 1000))]
+    existing = {user.user_id for user in all_subscribers()}
+    entries = NotificationLog().load()[: max(1, min(limit, 1000))]
+    return [{**entry, "removed": entry["user_id"] not in existing} for entry in entries]
 
 
 @app.get("/api/model")
