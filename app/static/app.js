@@ -159,6 +159,7 @@ async function renderOverview() {
   view.innerHTML = `
     <div class="page-head"><div><h1>Retention overview</h1>
       <p class="lede">Churn risk for the ${fmt(o.total_subscribers)} subscribers the model has not seen during training${o.new_users ? `, plus ${o.new_users} added here` : ""}.</p></div></div>
+    ${state.status && state.status.simulation_active ? `<div class="banner status-medium"><span class="chip medium">Simulation on</span><span>Some subscribers have simulated activity. <a href="#/monitoring">See monitoring</a> or reset it there.</span></div>` : ""}
     <section class="strip" aria-label="Key figures">
       <div><div class="label">Subscribers</div><div class="value">${fmt(o.total_subscribers)}</div><div class="hint">${o.new_users ? `${o.new_users} added manually` : "Held-out test users"}</div></div>
       <div><div class="label">High risk</div><div class="value" style="color:var(--high)">${fmt(high)}</div><div class="hint">${pct(high / total)} of subscribers, 70% or more</div></div>
@@ -263,11 +264,13 @@ const ACTION_LABELS = {
 };
 const actionLabel = (action) => ACTION_LABELS[action] || action;
 
-async function renderSubscriber(id) {
-  loading("Loading subscriber");
-  let d;
-  try { d = await api(`/api/subscribers/${encodeURIComponent(id)}`); }
-  catch (e) { errorState(e, `<p><a href="#/subscribers">Back to subscribers</a></p>`); return; }
+async function renderSubscriber(id, preloaded = null, change = null) {
+  let d = preloaded;
+  if (!d) {
+    loading("Loading subscriber");
+    try { d = await api(`/api/subscribers/${encodeURIComponent(id)}`); }
+    catch (e) { errorState(e, `<p><a href="#/subscribers">Back to subscribers</a></p>`); return; }
+  }
   const p = d.profile;
   const pred = d.prediction;
   const dec = d.decision;
@@ -288,7 +291,7 @@ async function renderSubscriber(id) {
     <a class="back" href="#/subscribers">‹ Subscribers</a>
     <div class="page-head">
       <div class="who-head"><div class="avatar" aria-hidden="true">${esc(initials(p.name))}</div>
-        <div><h1>${esc(p.name)} ${p.is_new ? '<span class="tag">New</span>' : ""}</h1>
+        <div><h1>${esc(p.name)} ${p.is_new ? '<span class="tag">New</span>' : ""} ${p.simulated ? '<span class="tag sim">Simulated</span>' : ""}</h1>
           <div class="who-meta"><span class="num">#${p.user_id}</span>${p.country ? `<span>${esc(p.country)}</span>` : ""}<span>${esc(p.plan)} plan</span></div></div></div>
       ${p.is_new ? `<div class="remove-area" id="remove-area"><button class="btn ghost danger" id="remove-btn">Remove user</button></div>` : ""}
     </div>
@@ -314,7 +317,10 @@ async function renderSubscriber(id) {
         <p class="rule" style="margin-top:var(--s3)">${esc(dec.rule)}</p>
         ${phone(dec)}${sendArea}</section>
     </div>
+    ${simulatorPanel(p, change)}
     <section class="panel" style="margin-top:var(--s4)"><h2>Notification history</h2><div class="scroll" id="history">${historyPanel(d.history)}</div></section>`;
+
+  setupSimulator(p);
 
   const removeArea = document.getElementById("remove-area");
   if (removeArea) setupRemove(removeArea, p);
@@ -327,6 +333,62 @@ async function renderSubscriber(id) {
       document.getElementById("history").innerHTML = historyPanel(d.history);
     }
   });
+}
+
+// ---------- Activity simulator (subscriber page) ----------
+function changeSummary(event) {
+  const b = event.before;
+  const a = event.after;
+  const arrow = (from, to) => (from === to ? esc(to) : `${esc(from)} <span class="arrow">to</span> ${esc(to)}`);
+  return `<div class="change"><strong>${esc(event.description)}.</strong>
+    Churn probability <span class="num risk ${b.risk}">${pct(b.probability)}</span> <span class="arrow">to</span>
+    <span class="num risk ${a.risk}">${pct(a.probability)}</span>.
+    Planned notification: ${arrow(b.label, a.label)}.</div>`;
+}
+
+function simulatorPanel(profile, change) {
+  const plans = [["1", "Basic"], ["2", "Standard"], ["3", "Premium"]]
+    .map(([v, l]) => `<option value="${v}" ${Number(v) === profile.subscription_tier ? "selected" : ""}>${l}</option>`).join("");
+  return `<section class="panel sim-panel" style="margin-top:var(--s4)">
+    <div class="panel-head"><h2>Simulate activity</h2><span class="panel-note">Changes are kept separately from the dataset and can be reset.</span></div>
+    ${change ? changeSummary(change) : ""}
+    <div class="sim-actions">
+      <button class="btn ghost" data-sim="login">Logged in today</button>
+      <span class="sim-group"><input id="sim-hours" type="number" min="0.5" max="24" step="0.5" value="2" aria-label="Hours watched">
+        <button class="btn ghost" data-sim="watch">Watched hours</button></span>
+      <span class="sim-group"><input id="sim-days" type="number" min="1" max="365" step="1" value="30" aria-label="Days without a login">
+        <button class="btn ghost" data-sim="advance">Days pass without login</button></span>
+      <span class="sim-group"><select id="sim-plan" aria-label="Plan">${plans}</select>
+        <button class="btn ghost" data-sim="plan">Change plan</button></span>
+      ${profile.simulated ? '<button class="btn ghost danger" data-sim="reset">Reset to original data</button>' : ""}
+    </div>
+    <p class="send-error" id="sim-error"></p>
+  </section>`;
+}
+
+function setupSimulator(profile) {
+  view.querySelectorAll("[data-sim]").forEach((button) => button.addEventListener("click", async () => {
+    const type = button.dataset.sim;
+    const body = { type };
+    if (type === "watch") body.hours = Number(document.getElementById("sim-hours").value);
+    if (type === "advance") body.days = Number(document.getElementById("sim-days").value);
+    if (type === "plan") body.subscription_tier = Number(document.getElementById("sim-plan").value);
+    view.querySelectorAll("[data-sim]").forEach((b) => { b.disabled = true; });
+    try {
+      if (type === "reset") {
+        const detail = await api(`/api/subscribers/${profile.user_id}/reset`, { method: "POST" });
+        toast("Reset to original data");
+        await renderSubscriber(profile.user_id, detail);
+      } else {
+        const result = await api(`/api/subscribers/${profile.user_id}/activity`, { method: "POST", body: JSON.stringify(body) });
+        await renderSubscriber(profile.user_id, result.detail, result.event);
+      }
+      loadStatus();
+    } catch (e) {
+      document.getElementById("sim-error").textContent = e.message;
+      view.querySelectorAll("[data-sim]").forEach((b) => { b.disabled = false; });
+    }
+  }));
 }
 
 function setupRemove(area, profile) {
@@ -527,6 +589,127 @@ async function renderModel() {
     </div>`;
 }
 
+// ---------- Activity ----------
+async function renderActivity() {
+  loading("Loading activity");
+  let events;
+  try { events = await api("/api/activity"); } catch (e) { errorState(e); return; }
+  const rows = events.map((e) => {
+    if (e.type === "advance_all") {
+      return `<tr class="removed"><td class="num nowrap">${esc(e.time.replace("T", " "))}</td><td>${esc(e.name)}</td><td>${esc(e.description)}</td>
+        <td colspan="2">High-risk subscribers <span class="num">${fmt(e.summary.high_risk_before)}</span> <span class="arrow">to</span> <span class="num risk High">${fmt(e.summary.high_risk_after)}</span></td></tr>`;
+    }
+    const b = e.before;
+    const a = e.after;
+    return `<tr data-id="${e.user_id}"><td class="num nowrap">${esc(e.time.replace("T", " "))}</td>
+      <td><span class="person"><span>${esc(e.name)}</span><small>#${e.user_id}</small></span></td>
+      <td>${esc(e.description)}</td>
+      <td class="nowrap"><span class="num risk ${b.risk}">${pct(b.probability)}</span> <span class="arrow">to</span> <span class="num risk ${a.risk}">${pct(a.probability)}</span></td>
+      <td>${b.label === a.label ? esc(a.label) : `${esc(b.label)} <span class="arrow">to</span> ${esc(a.label)}`}</td></tr>`;
+  }).join("");
+  const body = events.length
+    ? `<div class="scroll"><table class="table"><thead><tr><th>Time</th><th>Subscriber</th><th>What happened</th><th>Churn probability</th><th>Planned notification</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    : `<div class="empty-state"><h2>No simulated activity yet</h2><p>Open a subscriber and use Simulate activity, or let time pass for everyone on the Monitoring page.</p>
+       <p><a class="btn" href="#/subscribers">Go to subscribers</a></p></div>`;
+  view.innerHTML = `<div class="page-head"><div><h1>Activity</h1>
+    <p class="lede">Simulated subscriber activity and how each change moved the churn probability and the planned notification, newest first.</p></div></div>
+    <section class="panel">${body}</section>`;
+  view.querySelectorAll("tbody tr[data-id]").forEach((tr) => tr.addEventListener("click", () => { location.hash = `#/subscriber/${tr.dataset.id}`; }));
+}
+
+// ---------- Monitoring ----------
+const STATUS_TONE = { Stable: "low", Watch: "medium", Drift: "high" };
+
+function shareBars(labels, training, current) {
+  const max = Math.max(...training, ...current, 0.0001);
+  return `<div class="pairs" role="img" aria-label="Training data compared with current data">${labels.map((label, i) => `
+    <div class="pair" title="${esc(label)}: training ${pct(training[i])}, now ${pct(current[i])}">
+      <span class="b t" style="height:${(training[i] / max) * 100}%"></span><span class="b c" style="height:${(current[i] / max) * 100}%"></span></div>`).join("")}</div>`;
+}
+
+async function renderMonitoring() {
+  loading("Comparing data with the training data");
+  let m;
+  try { m = await api("/api/monitoring"); } catch (e) { errorState(e); return; }
+  if (!m.available) { view.innerHTML = dataMissingState(); return; }
+  const tone = STATUS_TONE[m.status];
+  const featureRows = m.features.map((f) => {
+    const fmtValue = (v) => (v === null || v === undefined ? "" : `${Number(v).toFixed(1)}${f.unit ? ` ${esc(f.unit)}` : ""}`);
+    const values = f.training === null
+      ? `<td colspan="2" class="panel-note">${f.bins.map((b, i) => `${esc(b)} ${pct(f.training_share[i], 0)} / ${pct(f.current_share[i], 0)}`).join(", ")}</td>`
+      : `<td class="num">${fmtValue(f.training)}</td><td class="num">${fmtValue(f.current)}</td>`;
+    return `<tr style="cursor:default"><td>${esc(f.feature)}</td>${values}
+      <td>${shareBars(f.bins, f.training_share, f.current_share)}</td>
+      <td class="num right">${f.psi.toFixed(3)}</td><td>${actionChip(f.status, STATUS_TONE[f.status])}</td></tr>`;
+  }).join("");
+  const p = m.predictions;
+  const probLabels = Array.from({ length: 10 }, (_, i) => `${i * 10}–${i * 10 + 10}%`);
+
+  view.innerHTML = `
+    <div class="page-head"><div><h1>Monitoring</h1>
+      <p class="lede">Compares today's subscriber data with the ${fmt(m.reference_rows)} records the model was trained on. When the data moves away from the training data, the model's predictions become less reliable and it should be retrained.</p></div></div>
+    <div class="banner status-${tone}"><span class="chip ${tone}">${esc(m.status)}</span><span>${esc(m.message)}</span></div>
+    <section class="strip">
+      <div><div class="label">Overall status</div><div class="value risk-${tone}">${esc(m.status)}</div><div class="hint">Largest PSI ${m.max_psi.toFixed(3)}</div></div>
+      <div><div class="label">Average churn probability</div><div class="value">${pct(p.current_average)}</div><div class="hint">${pct(p.baseline_average)} before any simulation</div></div>
+      <div><div class="label">High-risk subscribers</div><div class="value">${pct(p.current_high_share)}</div><div class="hint">${pct(p.baseline_high_share)} before any simulation</div></div>
+      <div><div class="label">Simulated time passed</div><div class="value">${fmt(m.days_offset)} days</div><div class="hint">${fmt(m.changed_subscribers)} subscribers changed</div></div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>Model inputs</h2><span class="panel-note"><span class="key t"></span>Training data <span class="key c"></span>Now</span></div>
+      <div class="scroll"><table class="table"><thead><tr><th>Input</th><th>Training average</th><th>Now</th><th>Distribution</th><th class="right">PSI</th><th>Status</th></tr></thead><tbody>${featureRows}</tbody></table></div>
+      <p class="panel-note" style="margin-bottom:0">PSI (Population Stability Index) measures how much a distribution has shifted: below 0.10 stable, 0.10 to 0.25 watch, above 0.25 drift.</p>
+    </section>
+    <div class="grid cols-2" style="margin-top:var(--s4)">
+      <section class="panel"><div class="panel-head"><h2>Predictions</h2>${actionChip(`PSI ${p.psi.toFixed(3)}`, STATUS_TONE[p.status])}</div>
+        ${shareBars(probLabels, p.baseline_share, p.current_share).replace('class="pairs"', 'class="pairs tall"')}
+        <div class="histo-axis"><span>0%</span><span></span><span></span><span></span><span>40%</span><span></span><span></span><span>70%</span><span></span><span>100%</span></div>
+        <p class="panel-note" style="margin-bottom:0">Churn probabilities before any simulation compared with now.</p></section>
+      <section class="panel"><h2>Simulate time passing</h2>
+        <p class="panel-note" style="margin-top:0">Let days pass for every subscriber without a login, then watch the risk and the monitoring status change. Use it to show how a model ages.</p>
+        <div class="sim-actions">
+          <span class="sim-group"><input id="advance-days" type="number" min="1" max="365" value="30" aria-label="Days to pass">
+            <button class="btn" id="advance-btn">Let days pass for everyone</button></span>
+          <button class="btn ghost danger" id="reset-sim">Reset simulation</button>
+        </div>
+        <p class="send-error" id="mon-error"></p>
+        <h2 style="margin-top:var(--s5)">When drift is detected</h2>
+        <p class="panel-note" style="margin:0">Retrain the model on recent data: <code>dvc repro</code> runs data preparation and training, MLflow records the new run, and <code>dvc push</code> stores the data. Commit <code>dvc.lock</code> and the new model.</p>
+      </section>
+    </div>`;
+
+  document.getElementById("advance-btn").addEventListener("click", async (e) => {
+    const days = Number(document.getElementById("advance-days").value);
+    e.target.disabled = true;
+    e.target.textContent = "Updating…";
+    try {
+      const r = await api("/api/simulation/advance", { method: "POST", body: JSON.stringify({ days }) });
+      toast(`${days} days passed. High-risk subscribers ${fmt(r.high_risk_before)} to ${fmt(r.high_risk_after)}`);
+      await loadStatus();
+      await renderMonitoring();
+    } catch (err) {
+      document.getElementById("mon-error").textContent = err.message;
+      e.target.disabled = false;
+      e.target.textContent = "Let days pass for everyone";
+    }
+  });
+  const resetButton = document.getElementById("reset-sim");
+  resetButton.addEventListener("click", async () => {
+    if (resetButton.dataset.confirm !== "1") {
+      resetButton.dataset.confirm = "1";
+      resetButton.textContent = "Click again to reset everything";
+      return;
+    }
+    resetButton.disabled = true;
+    try {
+      await api("/api/simulation/reset", { method: "POST" });
+      toast("Simulation reset to the original data");
+      await loadStatus();
+      await renderMonitoring();
+    } catch (err) { document.getElementById("mon-error").textContent = err.message; }
+  });
+}
+
 // ---------- Router ----------
 const routes = [
   [/^#\/overview$/, renderOverview, "overview"],
@@ -534,6 +717,8 @@ const routes = [
   [/^#\/subscriber\/(\d+)$/, renderSubscriber, "subscribers"],
   [/^#\/new$/, renderNewUser, "new"],
   [/^#\/notifications$/, renderNotifications, "notifications"],
+  [/^#\/activity$/, renderActivity, "activity"],
+  [/^#\/monitoring$/, renderMonitoring, "monitoring"],
   [/^#\/model$/, renderModel, "model"],
 ];
 

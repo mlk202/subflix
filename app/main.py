@@ -4,15 +4,17 @@ import urllib.error
 import urllib.request
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 import joblib
 import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-from app import insights
+from app import insights, monitoring
+from app.simulation import Simulation
 from app.store import NewUserStore, NotificationLog, Subscriber, data_dir, load_test_subscribers
 from src.features import model_features, monthly_hours_from_dataset
 from src.notify_rules import get_notification_action
@@ -41,6 +43,24 @@ class UserRequest(BaseModel):
 
 class NotifyRequest(UserRequest):
     name: str | None = Field(default=None, max_length=100)
+
+
+class ActivityRequest(BaseModel):
+    type: Literal["login", "watch", "advance", "plan"]
+    hours: float | None = Field(default=None, gt=0, le=24)
+    days: int | None = Field(default=None, ge=1, le=365)
+    subscription_tier: int | None = Field(default=None, ge=1, le=3)
+
+    @model_validator(mode="after")
+    def check_amount(self):
+        needed = {"watch": "hours", "advance": "days", "plan": "subscription_tier"}.get(self.type)
+        if needed and getattr(self, needed) is None:
+            raise ValueError(f"'{needed}' is required for '{self.type}'")
+        return self
+
+
+class AdvanceRequest(BaseModel):
+    days: int = Field(ge=1, le=365)
 
 
 class NewUserRequest(BaseModel):
@@ -206,9 +226,14 @@ def _test_subscribers(base: str) -> tuple[Subscriber, ...]:
     return tuple(load_test_subscribers(Path(base)))
 
 
-def all_subscribers() -> list[Subscriber]:
+def original_subscribers() -> list[Subscriber]:
     base = data_dir()
     return list(_test_subscribers(str(base.resolve()))) + NewUserStore(base).load()
+
+
+def all_subscribers() -> list[Subscriber]:
+    """Subscribers with any simulated activity applied."""
+    return Simulation().apply(original_subscribers())
 
 
 def find_subscriber(user_id: int) -> Subscriber:
@@ -227,6 +252,7 @@ def console_status():
         "subscribers": len(users),
         "data_available": len(users) > 0,
         "next_user_id": NewUserStore().next_user_id(),
+        "simulation_active": Simulation().is_active(),
     }
 
 
@@ -269,6 +295,7 @@ def remove_subscriber(user_id: int):
             detail="Only users added in the console can be removed. Dataset subscribers are kept.",
         )
     NewUserStore().remove(user_id)
+    Simulation().reset_user(user_id)
     return {"removed": True, "user_id": user_id, "name": user.name}
 
 
@@ -288,6 +315,104 @@ def notification_history(limit: int = 200):
     existing = {user.user_id for user in all_subscribers()}
     entries = NotificationLog().load()[: max(1, min(limit, 1000))]
     return [{**entry, "removed": entry["user_id"] not in existing} for entry in entries]
+
+
+def _snapshot(user: Subscriber) -> dict:
+    probability = get_scorer().probabilities([user])[user.user_id]
+    decision = insights.decide(user)
+    return {
+        "probability": round(probability, 4),
+        "risk": insights.risk_level(probability),
+        "action": decision["action"],
+        "label": decision["label"],
+    }
+
+
+@app.post("/api/subscribers/{user_id}/activity")
+def simulate_activity(user_id: int, request: ActivityRequest):
+    user = find_subscriber(user_id)
+    amount = {"watch": request.hours, "advance": request.days, "plan": request.subscription_tier}
+    before = _snapshot(user)
+    updated, description = Simulation().change(user, request.type, amount.get(request.type))
+    after = _snapshot(updated)
+    event = Simulation().log(
+        {
+            "user_id": user.user_id,
+            "name": user.name,
+            "type": request.type,
+            "description": description,
+            "before": before,
+            "after": after,
+        }
+    )
+    return {"event": event, "detail": insights.subscriber_detail(updated, get_scorer(), NotificationLog())}
+
+
+@app.post("/api/subscribers/{user_id}/reset")
+def reset_subscriber(user_id: int):
+    user = find_subscriber(user_id)
+    before = _snapshot(user)
+    simulation = Simulation()
+    simulation.reset_user(user_id)
+    restored = find_subscriber(user_id)
+    simulation.log(
+        {
+            "user_id": user.user_id,
+            "name": user.name,
+            "type": "reset",
+            "description": "Reset to original data",
+            "before": before,
+            "after": _snapshot(restored),
+        }
+    )
+    return insights.subscriber_detail(restored, get_scorer(), NotificationLog())
+
+
+@app.get("/api/activity")
+def activity_log(limit: int = 200):
+    return Simulation().events()[: max(1, min(limit, 500))]
+
+
+@app.post("/api/simulation/advance")
+def advance_time(request: AdvanceRequest):
+    scorer = get_scorer()
+    before = scorer.probabilities(all_subscribers())
+    simulation = Simulation()
+    offset = simulation.advance_all(request.days)
+    after = scorer.probabilities(all_subscribers())
+    high = lambda probs: sum(p >= 0.70 for p in probs.values())  # noqa: E731
+    simulation.log(
+        {
+            "user_id": None,
+            "name": "All subscribers",
+            "type": "advance_all",
+            "description": f"{request.days} days passed for everyone (total {offset} days)",
+            "summary": {"high_risk_before": high(before), "high_risk_after": high(after)},
+        }
+    )
+    return {"days_offset": offset, "high_risk_before": high(before), "high_risk_after": high(after)}
+
+
+@app.post("/api/simulation/reset")
+def reset_simulation():
+    Simulation().reset_all()
+    return {"reset": True}
+
+
+@app.get("/api/monitoring")
+def monitoring_report():
+    scorer = get_scorer()
+    originals = list(_test_subscribers(str(data_dir().resolve())))
+    current = all_subscribers()
+    simulation = Simulation()
+    return monitoring.build_report(
+        reference=monitoring.load_training_reference(),
+        current_users=current,
+        baseline_probs=list(scorer.probabilities(originals).values()),
+        current_probs=list(scorer.probabilities(current).values()),
+        days_offset=simulation.days_offset,
+        changed_subscribers=simulation.changed_count(len(current)),
+    )
 
 
 @app.get("/api/model")
