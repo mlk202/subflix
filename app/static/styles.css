@@ -268,6 +268,32 @@ h2 { font: 600 19px/1.2 var(--display); margin: 0 0 var(--s4); letter-spacing: .
 .tip:hover::after, .tip:focus::after { opacity: 1; translate: -50% 0; }
 .form-actions { display: flex; align-items: center; gap: var(--s4); margin-top: var(--s5); }
 
+/* ---------- Simulation & monitoring ---------- */
+.tag.sim { color: var(--medium); border-color: rgba(242,181,68,.5); }
+.sim-actions { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; }
+.sim-group { display: inline-flex; align-items: center; gap: var(--s2); }
+.sim-group input, .sim-group select {
+  width: 84px; padding: 9px 10px; font: inherit; color: var(--text);
+  background: var(--ink); border: 1px solid var(--line); border-radius: 9px;
+}
+.sim-group select { width: auto; }
+.sim-group input:focus, .sim-group select:focus { outline: none; border-color: var(--accent); }
+.change { padding: var(--s3) var(--s4); border-radius: 10px; margin-bottom: var(--s4);
+          background: rgba(142,162,255,.08); border: 1px solid rgba(142,162,255,.3); line-height: 1.6; }
+.arrow { color: var(--muted); font-size: 13px; }
+.nowrap { white-space: nowrap; }
+.banner { align-items: center; }
+.banner.status-low { background: rgba(76,201,166,.08); border-color: rgba(76,201,166,.35); }
+.banner.status-high { background: rgba(255,107,91,.1); border-color: rgba(255,107,91,.4); }
+.risk-low { color: var(--low); } .risk-medium { color: var(--medium); } .risk-high { color: var(--high); }
+.pairs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; align-items: end; height: 34px; min-width: 160px; }
+.pairs.tall { height: 160px; gap: 6px; }
+.pair { display: flex; gap: 1px; align-items: flex-end; height: 100%; }
+.pair .b { flex: 1; min-height: 1px; border-radius: 2px 2px 0 0; }
+.b.t, .key.t { background: var(--muted); opacity: .55; }
+.b.c, .key.c { background: var(--accent); }
+.key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 6px 0 12px; vertical-align: -1px; }
+
 /* ---------- Model ---------- */
 .confusion { display: grid; grid-template-columns: auto 1fr 1fr; gap: 6px; align-items: stretch; }
 .confusion .ax { color: var(--muted); font-size: 13px; display: flex; align-items: center; }

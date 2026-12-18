@@ -34,6 +34,7 @@ class Subscriber:
     last_login: str = ""
     is_new: bool = False
     churn_label: int | None = None
+    simulated: bool = False
 
     @property
     def plan(self) -> str:

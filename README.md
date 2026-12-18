@@ -80,9 +80,12 @@ A web console for the retention team, served by the API at **`http://localhost:8
 * **Subscriber page:** churn probability, the factors behind it compared with a typical subscriber (XGBoost SHAP values), the planned notification with a lock-screen preview, **Send to phone**, and the notification history.
 * **Add user:** enter a subscriber by hand; IDs continue the dataset numbering (25001, 25002, ...). Added users can be removed from their page; their IDs are not reused and their notification history is kept.
 * **Notifications:** every notification sent from the console.
+* **Simulate activity** (on each subscriber page): logged in today, watched hours, days passing without a login, plan change. The churn probability and the planned notification update immediately; changes are stored apart from the dataset and can be reset.
+* **Activity:** every simulated change and how it moved the churn probability and the planned notification.
+* **Monitoring:** compares today's subscriber data with the training data using the Population Stability Index (PSI) for each model input and for the predictions (below 0.10 stable, 0.10–0.25 watch, above 0.25 drift), and recommends retraining when the data has drifted. *Let days pass for everyone* shows how a model ages.
 * **Model:** validation and test metrics, test-set outcomes, feature importance and the notification rules.
 
-Users added by hand and the notification history are saved in `data/console/` (not committed).
+Users added by hand, the notification history and the simulation are saved in `data/console/` (not committed).
 
 ### Phone notifications (ntfy)
 
@@ -102,6 +105,12 @@ Anyone who knows the topic name can read its messages, so only use demo data.
 | `POST /api/subscribers` | Add a subscriber |
 | `DELETE /api/subscribers/{id}` | Remove a subscriber added in the console |
 | `POST /api/subscribers/{id}/notify` | Send the planned notification to the phone |
+| `POST /api/subscribers/{id}/activity` | Simulate activity (`login`, `watch`, `advance`, `plan`) |
+| `POST /api/subscribers/{id}/reset` | Reset a subscriber's simulated changes |
+| `GET /api/activity` | Simulated activity log |
+| `POST /api/simulation/advance` | Let days pass for every subscriber |
+| `POST /api/simulation/reset` | Reset the whole simulation |
+| `GET /api/monitoring` | Data and prediction drift (PSI) against the training data |
 | `GET /api/notifications` | Notification history |
 | `GET /api/model` | Metrics, feature importance and test-set confusion matrix |
 
@@ -167,6 +176,7 @@ One-time setup on each machine:
 
 * `app/main.py` — FastAPI service: prediction API, console API and the console itself
 * `app/store.py`, `app/insights.py` — Subscriber data, scoring, explanations and summaries for the console
+* `app/simulation.py`, `app/monitoring.py` — Activity simulation and drift monitoring
 * `app/static/` — The SUBFLIX console (HTML, CSS, JavaScript)
 * `src/features.py` — Shared feature definitions and the watch time scaling
 * `src/data_prep.py` — Data cleaning and churn target generation
@@ -174,7 +184,7 @@ One-time setup on each machine:
 * `src/notify_rules.py` — 10–20–30 day notification rules
 * `src/predict_demo.py` — Prediction demo with sample users
 * `models/churn_model.joblib` — The winning model used by the service
-* `tests/` — Notification rule, API and console tests
+* `tests/` — Notification rule, API, console, simulation and monitoring tests
 * `dvc.yaml` — Data preparation and training pipeline
 * `requirements.txt` / `requirements-dev.txt` — Service and development dependencies
 * `scripts/` — Desktop launchers for Windows and macOS
