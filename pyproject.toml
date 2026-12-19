@@ -3,7 +3,8 @@ name = "subflix"
 version = "0.1.0"
 description = "Subscription service combining churn prediction (XGBoost) with 10-20-30 day tiered notification rules"
 authors = [
-    {name = "Melike Çelen",email = "mlkcln34@gmail.com"}
+    {name = "Melike Çelen",email = "mlkcln34@gmail.com"},
+    {name = "Ahmet Alperen Doğan",email = "alperendogann123@gmail.com"}
 ]
 readme = "README.md"
 requires-python = ">=3.14"

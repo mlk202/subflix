@@ -190,3 +190,10 @@ One-time setup on each machine:
 * `scripts/` — Desktop launchers for Windows and macOS
 * `Dockerfile`, `docker-compose.yml` — Container configuration
 * `.github/workflows/ci.yml` — Lint, tests and Docker checks on every push/PR
+
+## Authors
+
+- [Melike Çelen](https://github.com/mlk202)
+- [Ahmet Alperen Doğan](https://github.com/alperen101)
+
+MLOps course project.
